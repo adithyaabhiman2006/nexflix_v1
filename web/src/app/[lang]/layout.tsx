@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { notFound } from 'next/navigation';
 import { ToastProvider } from '@/components/Toast';
-import { themeBootScript } from '@/components/theme';
+import { ThemeBootScript } from '@/components/theme';
 import { BRAND } from '@/config/brand';
 import { hasLocale, LOCALES } from '@/i18n/locales';
 import { translate } from '@/i18n/t';
@@ -39,7 +39,7 @@ export default async function RootLayout({ children, params }: LayoutProps<'/[la
     // The theme script may switch data-theme to light before React loads, so a mismatch here is expected.
     <html lang={lang} data-theme="dark" className={fontVars} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        <ThemeBootScript />
       </head>
       <body>
         <a className="skip-link" href="#app">{translate(lang, 'skipToContent')}</a>

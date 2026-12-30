@@ -25,6 +25,23 @@ const LINKS: { path: string; key: StringKey; icon: IconName }[] = [
 /** Pages whose banner sits under a see-through nav. Everywhere else the nav is solid from the start. */
 const CLEAR_TOP = /^\/(en|si)(\/(welcome|browse\/[^/]+))?\/?$/;
 
+/**
+ * Shown while the session loads: logo and switches only, so nothing flickers. It must not read the
+ * address, because on pages like /title/[id] the address isn't known when the shell is prerendered.
+ */
+export function NavPlaceholder({ lang }: { lang: Locale }) {
+  const t = (k: StringKey) => translate(lang, k);
+  return (
+    <nav className="nav" aria-label={t('mainNav')}>
+      <Link className="brand" href={href(lang)}><Logo /></Link>
+      <div className="nav-right">
+        <LangSwitch lang={lang} />
+        <ThemeToggle labels={{ toLight: t('themeLight'), toDark: t('themeDark') }} />
+      </div>
+    </nav>
+  );
+}
+
 /** `user` undefined means the session is still loading: show only the logo and switches, so nothing flickers. */
 export function Nav({ lang, user }: { lang: Locale; user: NavUser | null | undefined }) {
   const t = (k: StringKey) => translate(lang, k);

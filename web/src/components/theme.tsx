@@ -35,6 +35,20 @@ export function useTheme(): Theme {
   return useSyncExternalStore(subscribe, readTheme, () => 'dark');
 }
 
+/**
+ * The theme boot script for <head>. Runs on the server-rendered page; on the client it becomes
+ * inert text/plain, so React doesn't warn about rendering a script (Next "Preventing flash" guide).
+ */
+export function ThemeBootScript() {
+  return (
+    <script
+      type={typeof window === 'undefined' ? 'text/javascript' : 'text/plain'}
+      suppressHydrationWarning
+      dangerouslySetInnerHTML={{ __html: themeBootScript }}
+    />
+  );
+}
+
 export function ThemeToggle({ labels }: { labels: { toLight: string; toDark: string } }) {
   const theme = useTheme();
   return (

@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { CookieBanner } from '@/components/CookieBanner';
 import { Footer } from '@/components/Footer';
-import { Nav } from '@/components/Nav';
+import { Nav, NavPlaceholder } from '@/components/Nav';
 import { getSessionUser } from '@/core/auth/session';
 import { hasLocale, type Locale } from '@/i18n/locales';
 
@@ -13,7 +13,7 @@ export default async function SiteLayout({ children, params }: LayoutProps<'/[la
   return (
     <>
       <header id="nav">
-        <Suspense fallback={<Nav lang={lang} user={undefined} />}><NavWithSession lang={lang} /></Suspense>
+        <Suspense fallback={<NavPlaceholder lang={lang} />}><NavWithSession lang={lang} /></Suspense>
       </header>
       <main id="app" tabIndex={-1}>{children}</main>
       <footer id="footer"><Footer lang={lang} /></footer>
