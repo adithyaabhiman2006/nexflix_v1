@@ -1,0 +1,46 @@
+plugins { id 'com.android.application' }
+
+// The signing details live in android/keystore.properties, which is never uploaded.
+def keyFile = rootProject.file('keystore.properties')
+def keys = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { keys.load(it) }
+
+android {
+    namespace 'lk.nexflix.app'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'lk.nexflix.app'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+        // The website the app opens. Change this when the site gets its own address.
+        buildConfigField 'String', 'SITE_URL', '"https://nexflix-yla9.onrender.com/"'
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            if (keyFile.exists()) {
+                storeFile file(keys['storeFile'])
+                storePassword keys['storePassword']
+                keyAlias keys['keyAlias']
+                keyPassword keys['storePassword']
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            // Test version: opens a Nexflix server running on this computer (from the Android emulator).
+            applicationIdSuffix '.debug'
+            buildConfigField 'String', 'SITE_URL', '"http://10.0.2.2:8099/"'
+        }
+        release {
+            minifyEnabled false
+            if (keyFile.exists()) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

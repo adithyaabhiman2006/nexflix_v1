@@ -1,0 +1,258 @@
+package lk.nexflix.app;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+/** Shows the Nexflix website as a full-screen app. */
+public class MainActivity extends Activity {
+    private static final int PICK_FILE = 1;
+    private static final Uri SITE = Uri.parse(BuildConfig.SITE_URL);
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable showWaking = () -> message(R.string.waking);
+    private FrameLayout root, webHolder;
+    private View cover, spinner, retry, fullscreenView;
+    private TextView message;
+    private WebView web;
+    private WebChromeClient.CustomViewCallback fullscreenDone;
+    private ValueCallback<Uri[]> filePicked;
+    private boolean loadFailed;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        setContentView(R.layout.main);
+        root = findViewById(R.id.root);
+        webHolder = findViewById(R.id.web_holder);
+        cover = findViewById(R.id.cover);
+        spinner = findViewById(R.id.spinner);
+        retry = findViewById(R.id.retry);
+        message = findViewById(R.id.message);
+        retry.setOnClickListener(v -> load(web.getUrl()));
+        root.setOnApplyWindowInsetsListener((v, insets) -> { applyInsets(insets); return consumed(insets); });
+        createWebView();
+        if (state == null || web.restoreState(state) == null) load(null);
+    }
+
+    private void createWebView() {
+        web = new WebView(this);
+        web.setBackgroundColor(getColorCompat());
+        webHolder.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.setWebViewClient(new Pages());
+        web.setWebChromeClient(new Chrome());
+    }
+
+    private int getColorCompat() { return getResources().getColor(R.color.brand_bg, getTheme()); }
+
+    private void load(String url) {
+        loadFailed = false;
+        cover.setVisibility(View.VISIBLE);
+        spinner.setVisibility(View.VISIBLE);
+        retry.setVisibility(View.GONE);
+        message(R.string.starting);
+        handler.removeCallbacks(showWaking);
+        handler.postDelayed(showWaking, 6000);
+        web.loadUrl(url != null && isOurs(Uri.parse(url)) ? url : BuildConfig.SITE_URL);
+    }
+
+    private void message(int text) { message.setText(text); }
+
+    private void showOffline() {
+        loadFailed = true;
+        handler.removeCallbacks(showWaking);
+        cover.setVisibility(View.VISIBLE);
+        spinner.setVisibility(View.GONE);
+        retry.setVisibility(View.VISIBLE);
+        message(R.string.offline);
+    }
+
+    private static boolean isOurs(Uri u) {
+        return SITE.getScheme().equals(u.getScheme()) && SITE.getHost().equalsIgnoreCase(u.getHost());
+    }
+
+    private class Pages extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+            Uri u = r.getUrl();
+            if (isOurs(u)) return false;
+            String scheme = u.getScheme();
+            // Other websites, email and phone links open in the phone's own apps.
+            if ("https".equals(scheme) || "http".equals(scheme) || "mailto".equals(scheme) || "tel".equals(scheme)) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { /* no app for it */ }
+            }
+            return true;
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView v, String url) {
+            if (loadFailed) return;
+            handler.removeCallbacks(showWaking);
+            cover.setVisibility(View.GONE);
+        }
+
+        @Override
+        public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+            if (r.isForMainFrame()) showOffline();
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse res) {
+            if (r.isForMainFrame() && res.getStatusCode() >= 500) showOffline();
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            // Android closed the page to free memory: open a fresh one instead of crashing.
+            if (fullscreenView != null) leaveFullscreen();
+            webHolder.removeView(v);
+            v.destroy();
+            createWebView();
+            load(null);
+            return true;
+        }
+    }
+
+    private class Chrome extends WebChromeClient {
+        @Override
+        public void onShowCustomView(View view, CustomViewCallback done) {
+            if (fullscreenView != null) { done.onCustomViewHidden(); return; }
+            fullscreenView = view;
+            fullscreenDone = done;
+            view.setBackgroundColor(Color.BLACK);
+            root.addView(view, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            hideBars(true);
+        }
+
+        @Override
+        public void onHideCustomView() { leaveFullscreen(); }
+
+        @Override
+        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> picked, FileChooserParams p) {
+            if (filePicked != null) filePicked.onReceiveValue(null);
+            filePicked = picked;
+            try {
+                startActivityForResult(p.createIntent(), PICK_FILE);
+            } catch (ActivityNotFoundException e) {
+                filePicked = null;
+                return false;
+            }
+            return true;
+        }
+    }
+
+    private void leaveFullscreen() {
+        if (fullscreenView == null) return;
+        root.removeView(fullscreenView);
+        fullscreenView = null;
+        fullscreenDone.onCustomViewHidden();
+        fullscreenDone = null;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        hideBars(false);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideBars(boolean hide) {
+        root.setSystemUiVisibility(hide
+                ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                  | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                : View.SYSTEM_UI_FLAG_VISIBLE);
+        if (hide) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        root.requestApplyInsets();
+    }
+
+    /** Keeps the page clear of the status bar, the navigation bar and the keyboard. */
+    @SuppressWarnings("deprecation")
+    private void applyInsets(WindowInsets in) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            webHolder.setPadding(i.left, i.top, i.right, i.bottom);
+        } else {
+            webHolder.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(),
+                    in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static WindowInsets consumed(WindowInsets in) {
+        return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : in.consumeSystemWindowInsets();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request == PICK_FILE && filePicked != null) {
+            filePicked.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+            filePicked = null;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (fullscreenView != null) leaveFullscreen();
+        else if (cover.getVisibility() != View.VISIBLE && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    protected void onPause() {
+        web.onPause();
+        CookieManager.getInstance().flush();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        webHolder.removeView(web);
+        web.destroy();
+        super.onDestroy();
+    }
+}

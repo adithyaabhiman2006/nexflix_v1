@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Nexflix</string>
+    <string name="starting">Starting Nexflix…</string>
+    <string name="waking">Waking up the server. This can take about a minute.</string>
+    <string name="offline">Could not reach Nexflix. Check your internet connection, then try again.</string>
+    <string name="retry">Try again</string>
+</resources>

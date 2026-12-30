@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+# Private: the signing key and its password. Never upload.
+keystore.properties
+*.jks
+*.apk
+*.aab
