@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Suspense } from 'react';
 import { switchLocalePath, type Locale } from '@/i18n/locales';
 import { translate } from '@/i18n/t';
@@ -21,16 +21,24 @@ export function LangSwitch({ lang }: { lang: Locale }) {
 
 function LangLink({ lang }: { lang: Locale }) {
   const pathname = usePathname() || `/${lang}`;
+  const router = useRouter();
   const other: Locale = lang === 'si' ? 'en' : 'si';
+  const to = switchLocalePath(pathname, other);
   return (
     <Link
       className="lang-pill"
-      href={switchLocalePath(pathname, other)}
+      href={to}
       hrefLang={other}
       lang={other}
       aria-label={translate(lang, 'switchLanguage')}
       prefetch={false}
       scroll={false}
+      onClick={e => {
+        // Keep the search when switching on the search page. Read on click, so pages can still be prerendered.
+        if (!/\/search$/.test(pathname) || !location.search || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        router.push(to + location.search, { scroll: false });
+      }}
     >
       <Labels lang={lang} />
     </Link>
