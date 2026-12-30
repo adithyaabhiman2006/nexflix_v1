@@ -15,7 +15,8 @@
     "postinstall": "prisma generate",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-auth.mjs",
-    "test:e2e:plans": "node scripts/e2e-plans.mjs"
+    "test:e2e:plans": "node scripts/e2e-plans.mjs",
+    "test:e2e:search": "node scripts/e2e-search.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
