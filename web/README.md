@@ -16,6 +16,7 @@ During development:
 
 - `/en/dev/ui` shows every shared part. Add `?country=GB` to any address to act as a UK viewer (shows the cookie card).
 - `/en/dev/outbox` shows every email and text the site has queued. Nothing is really sent until email and SMS providers are chosen.
+- `/en/plans` starts a membership. Until a payment provider is chosen, card and Dialog checkouts open a payment simulator (`/en/dev/gateway/<id>`) where you pick approved, pending or declined. The answer goes through `settleCheckout()` in `src/core/billing/checkout.ts`, the same place the provider's webhook will call.
 
 Don't run `npm run build` while `npm run dev` is running: they share the `.next` folder and the dev server starts reloading pages in a loop. If that happens, stop it, delete `.next` and start again.
 
@@ -24,6 +25,7 @@ Don't run `npm run build` while `npm run dev` is running: they share the `.next`
 ```bash
 npm test             # unit tests (phone numbers, passwords, codes)
 npm run test:e2e     # every account flow in headless Chrome; needs `npm run dev` running
+npm run test:e2e:plans  # plans, checkout and the payment simulator; same needs
 ```
 
 ## Layout
@@ -34,6 +36,8 @@ npm run test:e2e     # every account flow in headless Chrome; needs `npm run dev
 | `src/app/[lang]/(site)/` | Pages with the nav and footer. The player and admin will sit outside this group. |
 | `src/app/api/v1/` | The versioned API. New behaviour goes in a new version. |
 | `src/core/` | Money and access rules (payments, subscriptions, territory, stream limits). Only code here may change them. |
+| `src/core/billing/` | Plans and prices, checkout, subscriptions and payments. Access starts only when the provider confirms a payment. |
+| `src/app/[lang]/(checkout)/` | Plans, the result after paying, and the development payment simulator. No site nav or footer. |
 | `src/components/` | Shared parts: nav, footer, card, row, popup, toast, cookie card. |
 | `src/i18n/strings.ts` | All interface text, English and Sinhala side by side. The Sinhala needs a native-speaker check. |
 | `src/styles/demo.css` | The demo's stylesheet, unchanged apart from fonts. |

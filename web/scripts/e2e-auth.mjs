@@ -98,9 +98,11 @@ try {
   const termsOn = await page.$eval('input[name=terms]', el => el.checked);
   if (!termsOn) await page.click('input[name=terms]');
   await submit();
-  await page.waitForFunction(() => location.pathname === '/en', { timeout: 15000 }).catch(() => {});
-  check(path() === '/en', 'new member lands on home', path());
-  check((await text('.empty h2')).startsWith('Welcome back'), 'home greets the member', await text('.empty h2'));
+  await page.waitForFunction(() => location.pathname === '/en/plans', { timeout: 15000 }).catch(() => {});
+  check(path() === '/en/plans', 'new member goes on to choose a plan', path());
+  check((await text('h1')) === 'Choose your plan', 'plans screen shows', await text('h1'));
+  await go('/en');
+  check((await text('.hero-name')).length > 0 || (await text('.empty h2')).startsWith('Welcome back'), 'home shows the banner (or the greeting when there are no titles)', await text('.empty h2'));
   check(!!(await page.$('.avatar')), 'nav shows the signed-in menu');
 
   console.log('Signed-in member skips account screens');
@@ -137,7 +139,7 @@ try {
   check((await text('.auth-card h1')) === 'Check your email', 'step 1 says check your email');
   const mail = await lastMessage(email, 'reset_link');
   const link = mail.match(/href="([^"]+reset\/new\?token=[^"]+)"/)[1].replace(/&amp;/g, '&');
-  check(link.startsWith('http://localhost:3000/en/reset/new?token='), 'email holds a reset link');
+  check(link.startsWith(BASE + '/en/reset/new?token='), 'email holds a reset link');
   await page.goto(link, { waitUntil: 'load' });
   await page.waitForSelector('.auth-card h1');
   await hydrated();
@@ -183,10 +185,11 @@ try {
   check((await text('.form-err')).length > 0, 'a wrong code is refused');
   await type('input[name=code]', codeFrom(sms1));
   await submit();
-  await page.waitForFunction(() => location.pathname === '/si', { timeout: 15000 }).catch(() => {});
-  check(path() === '/si', 'right code creates the account', path());
+  await page.waitForFunction(() => location.pathname === '/si/plans', { timeout: 15000 }).catch(() => {});
+  check(path() === '/si/plans', 'right code creates the account and goes on to plans', path());
   const u = await db.query('SELECT phone, phone_verified_at FROM users WHERE phone=$1', [phoneE164]);
   check(u.rows[0]?.phone_verified_at != null, 'number is stored as verified');
+  await go('/si');
   await signOut();
 
   console.log('Sign in with a texted code');
