@@ -21,14 +21,33 @@ const categories = [
   { key: 'programme', nameEn: 'Programmes', nameSi: 'වැඩසටහන්', sortOrder: 4 },
 ];
 
+/* Plans from canvas 01-03. Screens are [N] on the canvas: 2 is a placeholder until management decides. */
+const plans = [
+  { key: 'standard', nameEn: 'Standard', nameSi: 'සම්මත', screens: 2, dataSaver: false, featured: true, sortOrder: 1 },
+  { key: 'data_saver', nameEn: 'Data saver', nameSi: 'දත්ත ඉතිරි', screens: 1, dataSaver: true, featured: false, sortOrder: 2 },
+];
+
+/* Standard costs the country's monthly price. Data saver is a placeholder at about 60% of it. */
+const dataSaverMinor: Record<string, number> = { LK: 17900, GB: 59, AU: 89, AE: 89, CA: 59, US: 59 };
+
 async function main() {
   for (const c of countries) {
     await prisma.country.upsert({ where: { code: c.code }, update: c, create: c });
   }
+  for (const p of plans) {
+    await prisma.plan.upsert({ where: { key: p.key }, update: p, create: p });
+  }
+  for (const c of countries) {
+    const prices = [['standard', c.monthlyMinor], ['data_saver', dataSaverMinor[c.code]]] as const;
+    for (const [planKey, monthlyMinor] of prices) {
+      const id = { planKey_countryCode: { planKey, countryCode: c.code } };
+      await prisma.planPrice.upsert({ where: id, update: { monthlyMinor }, create: { planKey, countryCode: c.code, monthlyMinor } });
+    }
+  }
   for (const c of categories) {
     await prisma.category.upsert({ where: { key: c.key }, update: c, create: c });
   }
-  console.log(`Seeded ${countries.length} countries and ${categories.length} categories.`);
+  console.log(`Seeded ${countries.length} countries, ${plans.length} plans and ${categories.length} categories.`);
 }
 
 main()

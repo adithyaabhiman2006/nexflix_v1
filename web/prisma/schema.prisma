@@ -13,18 +13,20 @@ datasource db {
 
 /// A country we sell in, with its own price, currency and payment methods.
 model Country {
-  code          String   @id @db.Char(2) /// ISO 3166-1, e.g. LK, GB
-  nameEn        String @map("name_en")
-  nameSi        String @map("name_si")
-  currency      String   @db.Char(3) /// ISO 4217, e.g. LKR, GBP
+  code         String   @id @db.Char(2) /// ISO 3166-1, e.g. LK, GB
+  nameEn       String   @map("name_en")
+  nameSi       String   @map("name_si")
+  currency     String   @db.Char(3) /// ISO 4217, e.g. LKR, GBP
   /// Monthly price in the currency's smallest unit (cents), so money is never a floating-point number.
-  monthlyMinor  Int @map("monthly_minor")
+  monthlyMinor Int      @map("monthly_minor")
   /// Payment methods offered here: card, voucher, dialog.
-  methods       String[]
+  methods      String[]
   /// UK and EU/EEA viewers must agree to analytics cookies first.
-  needsConsent  Boolean  @default(false) @map("needs_consent")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  needsConsent Boolean  @default(false) @map("needs_consent")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  planPrices PlanPrice[]
 
   @@map("countries")
 }
@@ -32,8 +34,8 @@ model Country {
 /// A browse category, such as Cinema or Teledramas.
 model Category {
   key       String   @id /// URL name, e.g. "cinema" in /en/browse/cinema
-  nameEn    String @map("name_en")
-  nameSi    String @map("name_si")
+  nameEn    String   @map("name_en")
+  nameSi    String   @map("name_si")
   sortOrder Int      @default(0) @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -48,23 +50,28 @@ enum Role {
 
 /// A member. Signs in with an email, a mobile number, or both.
 model User {
-  id               String    @id @default(uuid()) @db.Uuid
-  email            String?   @unique /// stored lower-case
-  phone            String?   @unique /// E.164, e.g. +94771234567
-  passwordHash     String?   @map("password_hash") /// scrypt; null for code-only accounts
-  name             String?
-  role             Role      @default(viewer)
-  country          String    @db.Char(2)
-  language         String    @default("en") @db.VarChar(2)
-  marketingOptIn   Boolean   @default(false) @map("marketing_opt_in")
-  termsAcceptedAt  DateTime  @map("terms_accepted_at")
-  emailVerifiedAt  DateTime? @map("email_verified_at")
-  phoneVerifiedAt  DateTime? @map("phone_verified_at")
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String?   @unique /// stored lower-case
+  phone           String?   @unique /// E.164, e.g. +94771234567
+  passwordHash    String?   @map("password_hash") /// scrypt; null for code-only accounts
+  name            String?
+  role            Role      @default(viewer)
+  country         String    @db.Char(2)
+  language        String    @default("en") @db.VarChar(2)
+  marketingOptIn  Boolean   @default(false) @map("marketing_opt_in")
+  termsAcceptedAt DateTime  @map("terms_accepted_at")
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  phoneVerifiedAt DateTime? @map("phone_verified_at")
+  /// Set when the one free trial per account is used.
+  trialUsedAt     DateTime? @map("trial_used_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  sessions   Session[]
-  authTokens AuthToken[]
+  sessions      Session[]
+  authTokens    AuthToken[]
+  subscriptions Subscription[]
+  checkouts     Checkout[]
+  payments      Payment[]
 
   @@map("users")
 }
@@ -86,27 +93,27 @@ model Session {
 }
 
 enum TokenPurpose {
-  reset_link   /// emailed password-reset link
-  reset_code   /// texted 6-digit code that leads to a reset
-  reset_grant  /// short-lived permission to set a new password, after a code was accepted
-  login_code   /// texted 6-digit sign-in code
-  signup_code  /// texted 6-digit code that confirms a new phone account
+  reset_link /// emailed password-reset link
+  reset_code /// texted 6-digit code that leads to a reset
+  reset_grant /// short-lived permission to set a new password, after a code was accepted
+  login_code /// texted 6-digit sign-in code
+  signup_code /// texted 6-digit code that confirms a new phone account
 }
 
 /// One-time links and codes. Only hashes are stored; each can be used once and expires.
 model AuthToken {
-  id         String       @id @default(uuid()) @db.Uuid
-  purpose    TokenPurpose
-  tokenHash  String       @map("token_hash")
-  userId     String?      @map("user_id") @db.Uuid /// null for a sign-up not yet confirmed
-  user       User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  target     String /// where it was sent: email or E.164 phone
+  id        String       @id @default(uuid()) @db.Uuid
+  purpose   TokenPurpose
+  tokenHash String       @map("token_hash")
+  userId    String?      @map("user_id") @db.Uuid /// null for a sign-up not yet confirmed
+  user      User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  target    String /// where it was sent: email or E.164 phone
   /// Sign-up details waiting for the code (password already hashed). Never holds a plain password.
-  payload    Json?
-  attempts   Int          @default(0)
-  expiresAt  DateTime     @map("expires_at")
-  usedAt     DateTime?    @map("used_at")
-  createdAt  DateTime     @default(now()) @map("created_at")
+  payload   Json?
+  attempts  Int          @default(0)
+  expiresAt DateTime     @map("expires_at")
+  usedAt    DateTime?    @map("used_at")
+  createdAt DateTime     @default(now()) @map("created_at")
 
   @@index([target, purpose])
   @@map("auth_tokens")
@@ -149,4 +156,158 @@ model RateLimit {
   windowStart DateTime @map("window_start")
 
   @@map("rate_limits")
+}
+
+/**
+ * ---------- Plans, checkout and payments (canvas 01-03, 09-36) ----------
+ * Money rules live only in src/core/billing. Amounts are whole minor units (cents).
+ * Access starts only when the server has confirmed a payment with the provider,
+ * never because the customer came back from the payment page.
+ */
+
+/// A membership plan, such as Standard or Data saver. Its price differs by country (PlanPrice).
+model Plan {
+  key       String   @id /// e.g. "standard", "data_saver"
+  nameEn    String   @map("name_en")
+  nameSi    String   @map("name_si")
+  /// How many screens may play at the same time.
+  screens   Int
+  /// Lower quality that uses less mobile data.
+  dataSaver Boolean  @default(false) @map("data_saver")
+  /// Shows the "Most chosen" badge.
+  featured  Boolean  @default(false)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  prices        PlanPrice[]
+  subscriptions Subscription[]
+  checkouts     Checkout[]
+
+  @@map("plans")
+}
+
+/// A plan's monthly price in one country, in that country's currency (Country.currency).
+model PlanPrice {
+  planKey      String   @map("plan_key")
+  plan         Plan     @relation(fields: [planKey], references: [key])
+  countryCode  String   @map("country_code") @db.Char(2)
+  country      Country  @relation(fields: [countryCode], references: [code])
+  monthlyMinor Int      @map("monthly_minor")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@id([planKey, countryCode])
+  @@map("plan_prices")
+}
+
+enum PaymentMethod {
+  card
+  dialog
+  voucher
+}
+
+enum SubscriptionStatus {
+  trial
+  active
+  cancelled /// still watching until current_period_end, then expired
+  expired
+}
+
+/// A member's subscription. The price is fixed when it starts, so later price changes don't surprise anyone.
+model Subscription {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @map("user_id") @db.Uuid
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planKey          String             @map("plan_key")
+  plan             Plan               @relation(fields: [planKey], references: [key])
+  countryCode      String             @map("country_code") @db.Char(2)
+  currency         String             @db.Char(3)
+  monthlyMinor     Int                @map("monthly_minor")
+  method           PaymentMethod
+  status           SubscriptionStatus
+  trialEndsAt      DateTime?          @map("trial_ends_at")
+  /// Access lasts until this moment unless the next payment is confirmed.
+  currentPeriodEnd DateTime           @map("current_period_end")
+  cancelledAt      DateTime?          @map("cancelled_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  payments  Payment[]
+  checkouts Checkout[]
+
+  @@index([userId, status])
+  @@map("subscriptions")
+}
+
+enum CheckoutStatus {
+  open /// sent to the payment page, no answer yet
+  pending /// the provider is still processing
+  approved
+  declined
+  expired
+}
+
+/// One visit to the provider's payment page. The provider's answer (webhook) settles it.
+model Checkout {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planKey        String         @map("plan_key")
+  plan           Plan           @relation(fields: [planKey], references: [key])
+  countryCode    String         @map("country_code") @db.Char(2)
+  currency       String         @db.Char(3)
+  /// Charged today: 0 when the checkout starts a free trial.
+  amountMinor    Int            @map("amount_minor")
+  monthlyMinor   Int            @map("monthly_minor")
+  trial          Boolean
+  method         PaymentMethod
+  language       String         @db.VarChar(2)
+  status         CheckoutStatus @default(open)
+  provider       String /// "simulator" in development
+  providerRef    String?        @map("provider_ref")
+  declineReason  String?        @map("decline_reason")
+  subscriptionId String?        @map("subscription_id") @db.Uuid
+  subscription   Subscription?  @relation(fields: [subscriptionId], references: [id])
+  expiresAt      DateTime       @map("expires_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  payment Payment?
+
+  @@index([userId, createdAt])
+  @@map("checkouts")
+}
+
+enum PaymentStatus {
+  trial /// card saved, nothing charged yet
+  paid
+  pending
+  failed
+  refunded
+}
+
+/// A line in the member's payment history (canvas 06-23) and in admin reconciliation.
+model Payment {
+  id             String        @id @default(uuid()) @db.Uuid
+  userId         String        @map("user_id") @db.Uuid
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptionId String?       @map("subscription_id") @db.Uuid
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id])
+  checkoutId     String?       @unique @map("checkout_id") @db.Uuid
+  checkout       Checkout?     @relation(fields: [checkoutId], references: [id])
+  method         PaymentMethod
+  amountMinor    Int           @map("amount_minor")
+  currency       String        @db.Char(3)
+  status         PaymentStatus
+  /// Shown to the member and quoted to support, e.g. NX-7KQ2MD4P.
+  reference      String        @unique
+  providerRef    String?       @map("provider_ref")
+  failureReason  String?       @map("failure_reason")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@index([userId, createdAt])
+  @@map("payments")
 }
