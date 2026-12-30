@@ -98,7 +98,8 @@ export function Nav({ lang, user }: { lang: Locale; user: NavUser | null | undef
           ))}
         </div>
         <div className="nav-right">
-          <SearchBox lang={lang} />
+          {/* The search page has its own, bigger box (canvas 09-34). */}
+          {!isOn('/search') && <SearchBox lang={lang} />}
           <LangSwitch lang={lang} />
           {theme}
           <UserMenu lang={lang} user={user} />

@@ -4,11 +4,9 @@ import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { HomeHero, type HeroSlide } from '@/components/HomeHero';
 import { Row } from '@/components/Row';
-import { COUNTRY_COOKIE } from '@/config/consent';
 import { SAMPLE_CINEMA, SAMPLE_CONTINUE, SAMPLE_HERO, SAMPLE_TELEDRAMA, SAMPLE_TRENDING } from '@/config/sample-home';
 import { getSessionUser } from '@/core/auth/session';
-import { listCountries } from '@/core/countries';
-import { readCookie } from '@/core/request';
+import { viewerCountryName } from '@/core/viewer-country';
 import { hasLocale, href, type Locale } from '@/i18n/locales';
 import { translator, type T } from '@/i18n/t';
 
@@ -29,7 +27,7 @@ async function Home({ lang }: { lang: Locale }) {
   if (!user) redirect(href(lang, '/welcome'));
   const t = translator(lang);
   const rowLabels = { left: t('scrollLeft'), right: t('scrollRight') };
-  const country = await viewerCountry(lang);
+  const country = await viewerCountryName(lang);
 
   if (SAMPLE_HERO.length === 0) {
     return (
@@ -110,11 +108,4 @@ function toSlide(h: (typeof SAMPLE_HERO)[number], lang: Locale, t: T): HeroSlide
 function leftText(minutes: number, t: T) {
   const h = Math.floor(minutes / 60), m = minutes % 60;
   return h ? t('timeLeft', { time: t('hoursMins', { h, m }) }) : t('left', { n: minutes });
-}
-
-/** The viewer's country name for "Trending in …"; Sri Lanka when unknown. */
-async function viewerCountry(lang: Locale) {
-  const code = (await readCookie(COUNTRY_COOKIE)) ?? 'LK';
-  const c = (await listCountries()).find(x => x.code === code);
-  return c ? (lang === 'si' ? c.nameSi : c.nameEn) : (lang === 'si' ? 'ශ්‍රී ලංකාව' : 'Sri Lanka');
 }
