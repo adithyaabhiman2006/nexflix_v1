@@ -24,6 +24,8 @@ export type SampleTitle = {
   seasons?: number[];
   /** New episodes come out weekly; the last two of the latest season are still to come. */
   weekly?: boolean;
+  /** A new release. */
+  isNew?: boolean;
   /** Where the viewer stopped. `e` only for series. */
   progress?: { s?: number; e?: number; leftMins: number };
 };
@@ -56,7 +58,7 @@ const LIST: SampleTitle[] = [
   T({ id: 'thaala', en: 'Thaala', si: 'තාල', aliases: ['tala', 'thala'], cat: 'cinema', genres: ['drama', 'family'], mins: 120, progress: { leftMins: 22 } }),
   T({ id: 'sinhawalokanaya', en: 'Sinhawalokanaya', si: 'සිංහාවලෝකනය', aliases: ['singhawalokanaya', 'the cricket film', 'cricket'], cat: 'cinema', year: 2011, genres: ['drama'], mins: 120 }),
   T({ id: 'neera', en: 'Neera', si: 'නීරා', aliases: ['nira'], cat: 'cinema', year: 2025, genres: ['romance', 'drama'], mins: 120, progress: { leftMins: 48 } }),
-  T({ id: 'the-wife', en: 'The Wife', si: 'වයිෆ්', aliases: ['wife', 'waif'], cat: 'cinema', year: 2026, genres: ['crime', 'drama'], mins: 120 }),
+  T({ id: 'the-wife', en: 'The Wife', si: 'වයිෆ්', aliases: ['wife', 'waif'], cat: 'cinema', year: 2026, isNew: true, genres: ['crime', 'drama'], mins: 120 }),
   T({ id: 'rosa-adare', en: 'Rosa Adare', si: 'රෝස ආදරේ', aliases: ['rosa adara', 'rose adare'], cat: 'cinema', year: 2025, genres: ['romance', 'drama'], mins: 120, wide: poster('rosa-adare') }),
   T({ id: 'jangi-hora', en: 'Jangi Hora', si: 'ජංගි හොරා', aliases: ['underpants thief', 'jangi'], cat: 'cinema', year: 2021, genres: ['drama'], mins: 120 }),
   T({ id: 'oic-gadafi', en: 'O.I.C Gadafi', si: 'ගඩාෆි', aliases: ['oic gadafi', 'gadafi', 'gaddafi', 'oic gaddafi'], cat: 'cinema', year: 2026, genres: ['action', 'crime'], mins: 107, wide: poster('oic-gadafi') }),
