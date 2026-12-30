@@ -23,7 +23,7 @@ const LINKS: { path: string; key: StringKey; icon: IconName }[] = [
 ];
 
 /** Pages whose banner sits under a see-through nav. Everywhere else the nav is solid from the start. */
-const CLEAR_TOP = /^\/(en|si)(\/(welcome|browse\/[^/]+))?\/?$/;
+const CLEAR_TOP = /^\/(en|si)(\/welcome)?\/?$/;
 
 /**
  * Shown while the session loads: logo and switches only, so nothing flickers. It must not read the
