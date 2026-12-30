@@ -133,8 +133,8 @@ export async function signUpAction(_: FormState, fd: FormData): Promise<FormStat
     return { step: 'code', masked: r.masked, values };
   }
   (await cookies()).delete(PREFILL_COOKIE);
-  // The plans screen arrives in week 5; until then a new member lands on the home page.
-  redirect(href(language));
+  // "Continue to plans" (canvas 09-33): a new member chooses a plan next.
+  redirect(href(language, '/plans'));
 }
 
 export async function confirmSignUpAction(prev: FormState, fd: FormData): Promise<FormState> {
@@ -145,7 +145,7 @@ export async function confirmSignUpAction(prev: FormState, fd: FormData): Promis
   if (!r.ok) return { ...prev, error: errorText(lang, r.error) };
   await clearPending();
   (await cookies()).delete(PREFILL_COOKIE);
-  redirect(href(r.language));
+  redirect(href(r.language, '/plans'));
 }
 
 /* ---------- Reset password ---------- */
