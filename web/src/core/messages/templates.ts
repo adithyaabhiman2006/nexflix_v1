@@ -61,3 +61,33 @@ export function codeSms(lang: Lang, code: string, minutes: number, purpose: Code
   }
   return `${BRAND.name} code: ${code}. Valid ${minutes} minutes. Never share it.`;
 }
+
+const longDate = (lang: Lang, d: Date) =>
+  new Intl.DateTimeFormat(lang === 'si' ? 'si-LK' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Colombo' }).format(d);
+
+/** Receipt after a trial starts or a payment is confirmed (canvas 09-36: "We'll email a receipt"). */
+export function receiptEmail(lang: Lang, o: {
+  plan: string; trial: boolean; amountMinor: number; monthlyMinor: number; currency: string; reference: string; periodEnd: Date;
+}): Email {
+  const si = lang === 'si';
+  const price = formatMoney(o.monthlyMinor, o.currency);
+  const subject = o.trial
+    ? (si ? 'ඔබේ දින 7ක නොමිලේ අත්හදා බැලීම ආරම්භ විය' : 'Your 7-day free trial has started')
+    : (si ? 'ගෙවීම ලැබුණි, ස්තුතියි' : 'Payment received, thank you');
+  const lines = o.trial
+    ? (si
+      ? [`සැලසුම: ${o.plan}. අද අය කළ මුදල: 0.`, `${longDate(lang, o.periodEnd)} සිට මසකට ${price}. ඊට පෙර අවලංගු කළොත් කිසිවක් අය නොවේ.`]
+      : [`Plan: ${o.plan}. Charged today: nothing.`, `From ${longDate(lang, o.periodEnd)} it's ${price} a month. Cancel before then and you pay nothing.`])
+    : (si
+      ? [`සැලසුම: ${o.plan}. ගෙවූ මුදල: ${formatMoney(o.amountMinor, o.currency)}.`, `${longDate(lang, o.periodEnd)} දින මසකට ${price}ට අලුත් වේ.`]
+      : [`Plan: ${o.plan}. Paid: ${formatMoney(o.amountMinor, o.currency)}.`, `Renews on ${longDate(lang, o.periodEnd)} at ${price} a month.`]);
+  const ref = si ? `යොමු අංකය: ${o.reference}` : `Reference: ${o.reference}`;
+  return { subject, html: layout(lang, { heading: subject, paras: lines, after: ref }), text: plain(subject, lines, undefined, ref) };
+}
+
+/** "LKR 299", "GBP 0.99". Same format as core/countries formatPrice, kept here so templates stay free of database code. */
+function formatMoney(minor: number, currency: string): string {
+  const amount = minor / 100;
+  return new Intl.NumberFormat('en-GB', { style: 'currency', currency, currencyDisplay: 'code', minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 })
+    .format(amount).replace(/ /, ' ');
+}

@@ -1,5 +1,6 @@
 import 'server-only';
 import { cookies } from 'next/headers';
+import { connection } from 'next/server';
 import { db } from '../db';
 import { readCookie, requestMeta } from '../request';
 import { randomToken, sha256 } from './tokens';
@@ -48,6 +49,8 @@ async function currentSessionId(): Promise<string | null> {
 
 /** The signed-in user, or null. Safe to call from any server code; never trusts anything but the database. */
 export async function getSessionUser(): Promise<SessionUser | null> {
+  // The answer depends on the current time (expiry), so it is never prerendered.
+  await connection();
   const id = await currentSessionId();
   if (!id) return null;
   const s = await db.session.findUnique({
