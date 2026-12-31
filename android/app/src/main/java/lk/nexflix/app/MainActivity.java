@@ -14,7 +14,9 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -42,7 +44,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private WebChromeClient.CustomViewCallback fullscreenDone;
     private ValueCallback<Uri[]> filePicked;
-    private boolean loadFailed;
+    private boolean loadFailed, lightTheme;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -76,6 +78,46 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Chrome());
+        // Only the pages packed inside the app ever load here (see Pages), so only they can call this.
+        web.addJavascriptInterface(new Bridge(), "NexflixApp");
+    }
+
+    /** What the page may ask of the app. */
+    private class Bridge {
+        /** The page switched between its dark and light look: the bars around it follow. */
+        @JavascriptInterface
+        public void theme(String name) {
+            boolean light = "light".equals(name);
+            handler.post(() -> { lightTheme = light; applyTheme(); });
+        }
+    }
+
+    /** Colours the status bar and navigation bar areas like the page, with icons that show up on them. */
+    @SuppressWarnings("deprecation")
+    private void applyTheme() {
+        int bg = getResources().getColor(lightTheme ? R.color.light_bg : R.color.brand_bg, getTheme());
+        root.setBackgroundColor(bg);
+        web.setBackgroundColor(bg);
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            int dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (c != null) c.setSystemBarsAppearance(lightTheme ? dark : 0, dark);
+        } else if (fullscreenView == null) {
+            root.setSystemUiVisibility(barFlags());
+        }
+    }
+
+    /** Before Android 11, dark bar icons are asked for with these flags. */
+    @SuppressWarnings("deprecation")
+    private int barFlags() {
+        int flags = View.SYSTEM_UI_FLAG_VISIBLE;
+        if (lightTheme) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        return flags;
     }
 
     private int getColorCompat() { return getResources().getColor(R.color.brand_bg, getTheme()); }
@@ -198,7 +240,7 @@ public class MainActivity extends Activity {
         root.setSystemUiVisibility(hide
                 ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                   | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                : View.SYSTEM_UI_FLAG_VISIBLE);
+                : barFlags());
         if (hide) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root.requestApplyInsets();
@@ -232,10 +274,16 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (fullscreenView != null) leaveFullscreen();
-        else if (cover.getVisibility() != View.VISIBLE && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        if (fullscreenView != null) { leaveFullscreen(); return; }
+        if (cover.getVisibility() == View.VISIBLE) { leaveApp(); return; }
+        // The page knows what Back means where the person is: close a pop-up, go back a page,
+        // or leave the app from its first page (deviceBack in js/router.js).
+        web.evaluateJavascript("typeof deviceBack === 'function' ? deviceBack() : 'exit'",
+                answer -> { if (!"\"stay\"".equals(answer)) leaveApp(); });
     }
+
+    /** Puts the app away without closing it, so it opens again at once, where the person left it. */
+    private void leaveApp() { moveTaskToBack(true); }
 
     @Override
     protected void onSaveInstanceState(Bundle out) {

@@ -1,5 +1,6 @@
 <resources>
     <color name="brand_bg">#2C3E3B</color>
+    <color name="light_bg">#E6EFEC</color>
     <color name="icon_bg">#1D3326</color>
     <color name="cream">#EDD9C1</color>
     <color name="clay">#B55934</color>
