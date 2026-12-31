@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same soft glow as the page's own opening screen (index.html, #nx-loader), so the hand-over from
+     the app to the page cannot be seen. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:type="radial"
+        android:centerX="0.5"
+        android:centerY="0.4"
+        android:gradientRadius="95%"
+        android:startColor="#38514C"
+        android:endColor="#2C3E3B" />
+</shape>

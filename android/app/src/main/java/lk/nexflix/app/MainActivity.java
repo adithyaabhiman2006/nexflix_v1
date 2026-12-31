@@ -1,5 +1,6 @@
 package lk.nexflix.app;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -39,12 +40,14 @@ public class MainActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout root, webHolder;
-    private View cover, spinner, retry, fullscreenView;
+    private View cover, logo, spinner, retry, fullscreenView;
     private TextView message;
     private WebView web;
     private WebChromeClient.CustomViewCallback fullscreenDone;
     private ValueCallback<Uri[]> filePicked;
     private boolean loadFailed, lightTheme;
+    private int barColor;
+    private ValueAnimator barFade;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -53,6 +56,8 @@ public class MainActivity extends Activity {
         root = findViewById(R.id.root);
         webHolder = findViewById(R.id.web_holder);
         cover = findViewById(R.id.cover);
+        logo = findViewById(R.id.logo);
+        barColor = getColorCompat();
         spinner = findViewById(R.id.spinner);
         retry = findViewById(R.id.retry);
         message = findViewById(R.id.message);
@@ -84,18 +89,32 @@ public class MainActivity extends Activity {
 
     /** What the page may ask of the app. */
     private class Bridge {
-        /** The page switched between its dark and light look: the bars around it follow. */
+        /**
+         * The page's background colour changed (theme, or the brightness slider in its settings): the bars
+         * around the page follow. `light` asks for dark icons, which show up on a light background.
+         */
         @JavascriptInterface
-        public void theme(String name) {
-            boolean light = "light".equals(name);
-            handler.post(() -> { lightTheme = light; applyTheme(); });
+        public void bars(String colour, boolean light) {
+            int parsed;
+            try { parsed = Color.parseColor(colour); } catch (RuntimeException e) { return; }
+            handler.post(() -> {
+                boolean themeChanged = light != lightTheme;
+                lightTheme = light;
+                if (barFade != null) barFade.cancel();
+                // The brightness slider is followed at once. A change of theme eases over, as the page does.
+                if (!themeChanged) { barColor = parsed; applyTheme(); return; }
+                barFade = ValueAnimator.ofArgb(barColor, parsed);
+                barFade.setDuration(300);
+                barFade.addUpdateListener(a -> { barColor = (int) a.getAnimatedValue(); applyTheme(); });
+                barFade.start();
+            });
         }
     }
 
     /** Colours the status bar and navigation bar areas like the page, with icons that show up on them. */
     @SuppressWarnings("deprecation")
     private void applyTheme() {
-        int bg = getResources().getColor(lightTheme ? R.color.light_bg : R.color.brand_bg, getTheme());
+        int bg = barColor;
         root.setBackgroundColor(bg);
         web.setBackgroundColor(bg);
         getWindow().setStatusBarColor(bg);
@@ -124,18 +143,37 @@ public class MainActivity extends Activity {
 
     private void load(String url) {
         loadFailed = false;
+        cover.animate().cancel();
+        cover.setAlpha(1f);
         cover.setVisibility(View.VISIBLE);
-        spinner.setVisibility(View.VISIBLE);
+        // Normally the page's own opening screen takes over within a moment, so nothing is drawn here.
+        // The spinner and its words appear only if the phone is being slow.
+        logo.setVisibility(View.GONE);
+        spinner.setVisibility(View.INVISIBLE);
+        message.setVisibility(View.INVISIBLE);
         retry.setVisibility(View.GONE);
         message(R.string.starting);
+        handler.removeCallbacks(slowStart);
+        handler.postDelayed(slowStart, 2500);
         web.loadUrl(url != null && isOurs(Uri.parse(url)) ? url : SiteFiles.START);
     }
 
     private void message(int text) { message.setText(text); }
 
+    private final Runnable slowStart = () -> {
+        if (loadFailed || cover.getVisibility() != View.VISIBLE || cover.getAlpha() < 1f) return;
+        spinner.setVisibility(View.VISIBLE);
+        message.setVisibility(View.VISIBLE);
+    };
+
     private void showProblem() {
         loadFailed = true;
+        handler.removeCallbacks(slowStart);
+        cover.animate().cancel();
+        cover.setAlpha(1f);
         cover.setVisibility(View.VISIBLE);
+        logo.setVisibility(View.VISIBLE);
+        message.setVisibility(View.VISIBLE);
         spinner.setVisibility(View.GONE);
         retry.setVisibility(View.VISIBLE);
         message(R.string.problem);
@@ -170,7 +208,9 @@ public class MainActivity extends Activity {
         @Override
         public void onPageCommitVisible(WebView v, String url) {
             if (loadFailed) return;
-            cover.setVisibility(View.GONE);
+            // The page is drawn and showing its own opening screen, which looks the same: fade over to it.
+            handler.removeCallbacks(slowStart);
+            cover.animate().alpha(0f).setDuration(220).withEndAction(() -> cover.setVisibility(View.GONE));
         }
 
         @Override
