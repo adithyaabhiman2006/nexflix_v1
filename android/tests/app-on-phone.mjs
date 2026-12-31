@@ -1,0 +1,149 @@
+// Checks the real Android app on a phone or the emulator that is connected with adb.
+// It installs the test build (app-debug.apk), which lets this script look inside the app's page.
+// Usage (from the project folder):  node android/tests/app-on-phone.mjs [screenshot folder]
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ADB = process.env.ADB || 'C:/Android/sdk/platform-tools/adb.exe';
+const APK = path.resolve(HERE, '../app/build/outputs/apk/debug/app-debug.apk');
+const ID = 'lk.nexflix.app.debug';
+const PORT = 9333;
+const OUT = process.argv[2];
+
+let fails = 0;
+const check = (c, label, detail = '') => { console.log(`${c ? '  ✓' : '  ✗'} ${label}${c ? '' : '  -> ' + detail}`); if (!c) fails++; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const adb = (...a) => execFileSync(ADB, a, { encoding: 'utf8', maxBuffer: 64e6 }).trim();
+const shot = name => { if (OUT) fs.writeFileSync(`${OUT}/${name}.png`, execFileSync(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })); };
+
+// A very small Chrome DevTools client: it only runs JavaScript in the app's page.
+let ws = null, nextId = 1;
+const waiting = new Map();
+async function connect() {
+  if (ws) ws.close();
+  let pid = '';
+  for (let i = 0; i < 40 && !pid; i++) { try { pid = adb('shell', 'pidof', ID); } catch (e) { await sleep(250); } }
+  adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
+  for (let i = 0; i < 60; i++) {
+    const pages = await fetch(`http://127.0.0.1:${PORT}/json`).then(r => r.json()).catch(() => []);
+    const p = pages.find(x => x.url.startsWith('https://appassets.androidplatform.net/'));
+    if (p) {
+      ws = new WebSocket(p.webSocketDebuggerUrl);
+      await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad; });
+      ws.onmessage = m => { const d = JSON.parse(m.data); const w = waiting.get(d.id); if (w) { waiting.delete(d.id); w(d); } };
+      return;
+    }
+    await sleep(250);
+  }
+  throw new Error('The app\'s page did not appear.');
+}
+/** Runs JavaScript in the app's page. `tap` makes it count as a finger tap (needed for full screen). */
+function js(expression, tap = false) {
+  return new Promise((ok, bad) => {
+    const id = nextId++;
+    waiting.set(id, d => {
+      const r = d.result || {};
+      if (d.error || r.exceptionDetails) bad(new Error(JSON.stringify(d.error || r.exceptionDetails.exception || r.exceptionDetails).slice(0, 400)));
+      else ok(r.result.value);
+    });
+    ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: tap } }));
+  });
+}
+async function until(expression, label, ms = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < ms) { if (await js(expression).catch(() => false)) return true; await sleep(200); }
+  check(false, label, 'timed out: ' + expression);
+  return false;
+}
+const launch = async () => { adb('shell', 'am', 'start', '-n', `${ID}/lk.nexflix.app.MainActivity`); await connect(); await until(`!document.getElementById('nx-loader') && !!document.querySelector('#app').firstElementChild`, 'the app opens'); };
+const email = `phone-${Date.now()}@example.com`;
+
+console.log('Install and open');
+adb('install', '-r', APK);
+adb('shell', 'pm', 'clear', ID);
+adb('logcat', '-c');
+// A new phone shows Android's one-time "Viewing full screen" tip, which would catch the Back button below.
+adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed');
+const t0 = Date.now();
+await launch();
+check(await js(`location.href`) === 'https://appassets.androidplatform.net/index.html#/welcome', 'opens on the welcome page', await js('location.href'));
+console.log(`    (ready ${((Date.now() - t0) / 1000).toFixed(1)}s after the tap)`);
+check(await js(`ON_DEVICE && document.fonts.check('16px Manrope') && document.fonts.check('700 20px "Space Grotesk"')`), 'runs from inside the app, with its own fonts');
+check(await js(`fetch('https://example.com/').then(() => 'reached', () => 'blocked')`) === 'blocked', 'cannot reach the internet');
+await sleep(600); shot('1-welcome');
+
+console.log('Sign up, start the trial');
+await js(`location.hash = '#/signup'`);
+await until(`!!document.querySelector('form[data-form=signup]')`, 'sign-up page');
+await js(`(() => { const f = document.querySelector('form[data-form=signup]'); f.name.value = 'Phone Tester'; f.email.value = '${email}'; f.password.value = 'rain over the hills'; f.requestSubmit(); })()`);
+await until(`location.hash === '#/plans'`, 'sign-up leads to the plans');
+shot('2-plans');
+await js(`document.querySelector('form[data-form=cardStart]').requestSubmit()`);
+await until(`!!document.querySelector('[data-act=gwResult][data-r=ok]')`, 'payment simulator');
+await js(`document.querySelector('[data-act=gwResult][data-r=ok]').click()`);
+await until(`location.hash === '#/' && store.sub.status === 'trial'`, 'trial starts');
+check(await js(`hasAccess() && store.payments.length === 1`), 'signed up and on the free trial');
+await until(`[...document.querySelectorAll('.hero-slide.on img, .row img')].filter(i => i.loading !== 'lazy').every(i => i.complete && i.naturalWidth > 0)`, 'home pictures load');
+check(await js(`document.querySelectorAll('.row').length >= 3 && document.documentElement.scrollWidth <= innerWidth`), 'home shows its rows and fits the screen');
+await sleep(800); shot('3-home');
+await until(`!!document.querySelector('.hero video.on')`, 'the banner trailer starts by itself', 25000);
+check(await js(`(() => { const v = document.querySelector('.hero video'); return !!v && !v.paused && v.videoWidth > 0; })()`), 'the banner plays its trailer');
+shot('4-home-trailer');
+
+console.log('Player');
+await js(`location.hash = '#/watch/maya-3d/trailer'`);
+await until(`(() => { const v = document.querySelector('#player video'); return !!v && !v.paused && v.currentTime > 1; })()`, 'trailer plays', 25000);
+const clip = await js(`(() => { const v = document.querySelector('#player video'); return { dur: Math.round(v.duration), w: v.videoWidth, reach: Math.round(v.seekable.length ? v.seekable.end(0) : 0), tag: !!document.querySelector('.demo-tag') }; })()`);
+check(clip.dur === 50 && clip.w === 1280 && !clip.tag, 'the trailer is the real video', JSON.stringify(clip));
+check(clip.reach === clip.dur, 'the whole trailer can be skipped through', JSON.stringify(clip));
+// Far ahead, back again, then with the bar: each needs a different piece of the file (see SiteFiles.java).
+await js(`document.querySelector('#player video').currentTime = 40`);
+let moved = await until(`(() => { const v = document.querySelector('#player video'); return v.currentTime > 40.5 && !v.paused; })()`, 'jumping near the end keeps playing');
+await js(`document.querySelector('#player video').currentTime = 12`);
+moved = await until(`(() => { const v = document.querySelector('#player video'); return v.currentTime > 12.5 && v.currentTime < 20 && !v.paused; })()`, 'jumping back keeps playing') && moved;
+await js(`(() => { const s = document.querySelector('#p-scrub'); s.value = 800; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+moved = await until(`(() => { const v = document.querySelector('#player video'); return v.currentTime > 39.8 && !v.paused; })()`, 'dragging the bar moves the video') && moved;
+check(moved, 'skipping far ahead and back keeps playing');
+shot('5-trailer');
+await js(`document.querySelector('#p-full').click()`, true);
+await until(`innerWidth > innerHeight && !!document.fullscreenElement`, 'full screen turns the phone sideways');
+await sleep(700); shot('6-trailer-full');
+adb('shell', 'input', 'keyevent', '4');
+await until(`innerWidth < innerHeight && !document.fullscreenElement && location.hash.startsWith('#/watch')`, 'Back leaves full screen first');
+adb('shell', 'input', 'keyevent', '4');
+await until(`!location.hash.startsWith('#/watch') && !document.querySelector('video[src*="maya"]#player')`, 'Back again leaves the player');
+check(await js(`!document.querySelector('#player')`), 'the Back button works as on other apps');
+await js(`location.hash = '#/watch/ayu/1/1'`);
+await until(`!!document.querySelector('#player.playing')`, 'film player');
+await sleep(1500);
+check(await js(`!!document.querySelector('.demo-tag') && !document.querySelector('#player video')`), 'a film with no video file uses the simulated player');
+adb('shell', 'input', 'keyevent', '3'); // Home button: the app goes to the background
+await until(`document.hidden && !!document.querySelector('#player.paused')`, 'playback pauses when the app is put away');
+await sleep(2500);
+
+console.log('Close the app fully, turn the internet off, open it again');
+adb('shell', 'am', 'force-stop', ID);
+adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable');
+try {
+  await sleep(800);
+  await launch();
+  check(await js(`!!store.user && store.user.email === '${email}' && hasAccess()`), 'still signed in, with no internet');
+  check(await js(`continueList().some(x => x.ti.id === 'ayu')`), 'where you stopped watching is remembered');
+  await js(`ACTIONS.toggleLang(); location.hash = '#/account'`);
+  await until(`!!document.querySelector('.panel')`, 'account page');
+  check(await js(`document.documentElement.lang === 'si' && document.documentElement.scrollWidth <= innerWidth`), 'the account page opens in Sinhala and fits');
+  await sleep(600); shot('7-account-si');
+  await js(`ACTIONS.toggleLang()`);
+} finally {
+  adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable');
+}
+
+// Android writes "FATAL EXCEPTION" with the app's name when an app crashes.
+const bad = adb('logcat', '-d', '-s', 'AndroidRuntime:E').split('\n').filter(l => /FATAL|lk\.nexflix/.test(l));
+check(bad.length === 0, 'the app never crashed', bad.slice(0, 5).join('\n'));
+console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
+if (ws) ws.close();
+process.exit(fails ? 1 : 0);
