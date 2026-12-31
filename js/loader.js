@@ -6,6 +6,11 @@
 (function () {
   var root = document.documentElement;
   root.classList.add('nx-loading');
+  /* In the phone app everything is already on the phone, so loading takes a moment only. The opening
+     screen stays long enough for its word to finish drawing instead of flashing past, and it ends in
+     the colour of the bars around the page (index.html, html.nx-app). */
+  var inApp = location.hostname === 'appassets.androidplatform.net';
+  if (inApp) root.classList.add('nx-app');
 
   [].forEach.call(document.querySelectorAll('link[data-nx-async]'), function (link) {
     function on() { link.media = 'all'; }
@@ -40,11 +45,14 @@
     if (done) return;
     done = true;
     set(100);
+    var wait = inApp ? Math.max(400, 1500 - (Date.now() - start)) : 400;
     setTimeout(function () {
       el.classList.add('nx-done');
       root.classList.remove('nx-loading');
+      /* js/core.js waits for this before it colours the bars around the page in the phone app. */
+      try { window.dispatchEvent(new Event('nx-opened')); } catch (e) { /* very old browser: nothing waits on it */ }
       setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 700);
-    }, 400);
+    }, wait);
   }
 
   tick();

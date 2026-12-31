@@ -7,6 +7,8 @@ let renderedHash = null;  /* the page currently drawn in #app */
    It tells a step back from a newly opened page, and whether there is a page to go back to. */
 let histIdx = (history.state && history.state.nx) || 0;
 let swapping = false;     /* the next page takes the place of this one, instead of going on top of it */
+let arrival = 'none';     /* how the page being opened should come in: forward, back, fade or none (see css, "Movement") */
+const MAIN_PAGES = [undefined, 'welcome', 'browse', 'new', 'search', 'account'];
 const scrolls = {};       /* how far down each page in the history was scrolled */
 try { history.scrollRestoration = 'manual'; } catch (e) { /* older browsers: the page just opens at the top */ }
 
@@ -20,7 +22,12 @@ function swap(hash) {
 /* Numbers the page being opened. Answers true when it was reached by going back or forward. */
 function placeInHistory() {
   const st = history.state;
-  if (st && typeof st.nx === 'number') { const was = histIdx; histIdx = st.nx; swapping = false; return st.nx !== was; }
+  if (st && typeof st.nx === 'number') {
+    const was = histIdx; histIdx = st.nx; swapping = false;
+    arrival = st.nx < was ? 'back' : st.nx > was ? 'forward' : 'none';
+    return st.nx !== was;
+  }
+  arrival = swapping ? 'fade' : 'forward';
   if (!swapping) histIdx += 1;
   swapping = false;
   try { history.replaceState({ nx: histIdx }, ''); } catch (e) { /* the page still works, Back just opens pages at the top */ }
@@ -82,8 +89,16 @@ function route(force) {
   runCleanups();
   const isSearchUpdate = parts[0] === 'search' && /^#\/search/.test(baseHash || '');
   const prevBase = baseHash;
+  /* A page drawn again in place (new language, typing in search, another account tab) does not move.
+     The player fades in from black, and so does one main page opened from another. */
+  const from = renderedHash === null ? null : parseFrom(renderedHash).parts[0];
+  const samePage = from === parts[0] && MAIN_PAGES.includes(from) && (from !== 'browse' || parseFrom(renderedHash).parts[1] === parts[1]);
+  if (force || renderedHash === null || isSearchUpdate || samePage) arrival = 'none';
+  else if (parts[0] === 'watch' || from === 'watch' || (arrival === 'forward' && MAIN_PAGES.includes(from) && MAIN_PAGES.includes(parts[0]))) arrival = 'fade';
+  app().dataset.enter = arrival;
   const ok = renderPage(parts, params, raw);
   if (ok === false) return;
+  showLoadedArt();
   renderedHash = raw;
   if (parts[0] !== 'watch') baseHash = raw;
   else if (!prevBase) baseHash = store.user ? '#/' : '#/welcome';

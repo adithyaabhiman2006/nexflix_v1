@@ -147,8 +147,8 @@ const pill = (cfg) => `<span class="pill ${cfg[0]}">${esc(L(cfg[1][0], cfg[1][1]
 
 
 const ACCOUNT_TABS = [
-  ['membership', ['Membership', 'සාමාජිකත්වය']], ['payments', ['Payment history', 'ගෙවීම් ඉතිහාසය']],
-  ['screens', ['Screens in use', 'භාවිතයේ ඇති තිර']], ['language', ['Language & subtitles', 'භාෂාව සහ උපසිරැසි']],
+  ['membership', ['Membership', 'සාමාජිකත්වය']], ['language', ['Settings', 'සැකසුම්']],
+  ['payments', ['Payment history', 'ගෙවීම් ඉතිහාසය']], ['screens', ['Screens in use', 'භාවිතයේ ඇති තිර']],
   ['voucher', ['Redeem voucher', 'වවුචරය භාවිත කරන්න']], ['help', ['Help & policies', 'උදව් සහ ප්‍රතිපත්ති']],
 ];
 function payDescription(p) {
@@ -190,12 +190,16 @@ function viewAccount() {
           <button class="btn btn-ghost btn-sm" data-act="removeDevice" data-id="${d.id}">${esc(t('signOut'))}</button></div>`).join('')}
         <div class="panel-actions"><button class="btn btn-ghost btn-sm" data-act="simStream">${esc(L('Demo: start a stream on another device', 'ආදර්ශනය: වෙනත් උපාංගයක නරඹන්න'))}</button></div></section>`;
     },
-    language: () => `<section class="panel"><h2>${esc(L('Language & subtitles', 'භාෂාව සහ උපසිරැසි'))}</h2><div class="pref-row">
+    language: () => `<section class="panel"><h2>${esc(L('Settings', 'සැකසුම්'))}</h2><div class="pref-row">
       <label class="field"><span>${esc(t('language'))}</span><select class="input" data-change="setLang"><option value="en" ${store.lang === 'en' ? 'selected' : ''}>English</option><option value="si" ${store.lang === 'si' ? 'selected' : ''}>සිංහල</option></select></label>
       <label class="field"><span>${esc(L('Subtitles', 'උපසිරැසි'))}</span><select class="input" data-change="setSubs"><option value="si" ${store.subLang === 'si' ? 'selected' : ''}>සිංහල</option><option value="en" ${store.subLang === 'en' ? 'selected' : ''}>English</option><option value="off" ${store.subLang === 'off' ? 'selected' : ''}>${esc(L('Off', 'අක්‍රිය'))}</option></select></label>
       <label class="field"><span>${esc(L('Video quality', 'වීඩියෝ ගුණත්වය'))}</span><select class="input" data-change="setQuality">${QUALITIES().map(q => `<option value="${q[0]}" ${store.quality === q[0] ? 'selected' : ''}>${esc(q[1])}</option>`).join('')}</select></label>
       <label class="field"><span>${esc(L('Theme', 'තේමාව'))}</span><select class="input" data-change="setTheme"><option value="dark" ${store.theme === 'dark' ? 'selected' : ''}>${esc(t('themeDark'))}</option><option value="light" ${store.theme === 'light' ? 'selected' : ''}>${esc(t('themeLight'))}</option></select></label>
-    </div></section>`,
+    </div>
+      <div class="field bright"><span id="bg-label">${esc(L('Background brightness', 'පසුබිම් දීප්තිය'))}</span>
+        <div class="bright-row">${icon('moon')}<input type="range" min="0" max="100" step="5" value="${Number(store.bgLevel) >= 0 ? Number(store.bgLevel) : 50}" data-input="bgLevel" aria-labelledby="bg-label">${icon('sun')}</div>
+        <div class="field-hint">${esc(L('Slide left for a darker background, right for a lighter one.', 'අඳුරු පසුබිමකට වමට, දීප්තිමත් පසුබිමකට දකුණට අදින්න.'))} <button type="button" class="link" data-act="bgReset">${esc(L('Reset', 'යළි සකසන්න'))}</button></div>
+      </div></section>`,
     voucher: () => `<section class="panel"><h2>${esc(t('redeem'))}</h2>
       ${store.country !== 'LK' ? `<p class="muted">${esc(L('Vouchers are for viewers in Sri Lanka.', 'වවුචර් ශ්‍රී ලංකාවේ නරඹන්නන් සඳහා.'))}</p>` : `<form data-form="voucherAcct" style="max-width:420px">
         <label class="field"><span>${esc(L('Voucher code', 'වවුචර් කේතය'))}</span><input class="input" name="code" required placeholder="NXF-XXXX-XXXX-XXXX" autocomplete="off" style="text-transform:uppercase"><div class="field-hint">${esc(L('Each code works once and adds the time printed on it.', 'එක් කේතයක් එක් වරක් පමණි. එහි සඳහන් කාලය එකතු කරයි.'))}${voucherTestHint()}</div></label>
@@ -210,6 +214,9 @@ function viewAccount() {
       <section class="acct-summary"><div class="grow"><h2>${s.status === 'none' ? esc(L(st[1][0], st[1][1])) : `${esc(t('planName'))} ${esc(L('plan', 'සැලසුම'))} <span class="st st-${st[0] || 'none'}">· ${esc(L(st[1][0], st[1][1]))}</span>`}</h2><p>${esc(summaryLine)}</p></div><div class="acts">${actions}</div></section>
       ${sections[cur]()}
     </div></div>`;
+  /* On a phone the tabs are one strip that slides sideways: bring the open tab into view. */
+  const strip = $('.acct-nav'), shown = $('.acct-nav a.on');
+  if (strip && shown && strip.scrollWidth > strip.clientWidth) strip.scrollLeft += shown.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - shown.offsetWidth) / 2;
 }
 CHANGES.setSubs = el => { store.subLang = el.value; save(); };
 CHANGES.setQuality = el => { store.quality = el.value; save(); };

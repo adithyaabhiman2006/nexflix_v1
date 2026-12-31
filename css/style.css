@@ -1096,3 +1096,60 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   .search-big { height: 56px; padding: 0 14px; gap: 10px; }
   .search-big input { font-size: 17px; }
 }
+
+/* ---- Movement ---- */
+/* Every movement here answers something the person did, and says where they went: a page opened from a
+   list comes in from the right, going back brings the list in from the left, and a change of section
+   or the player simply fades in. #app[data-enter] is set by route() in js/router.js. */
+@keyframes page-forward { from { opacity: 0; transform: translateX(26px); } }
+@keyframes page-back { from { opacity: 0; transform: translateX(-26px); } }
+@keyframes page-fade { from { opacity: 0; } }
+#app[data-enter="forward"] > * { animation: page-forward .3s var(--ease) backwards; }
+#app[data-enter="back"] > * { animation: page-back .3s var(--ease) backwards; }
+#app[data-enter="fade"] > * { animation: page-fade .26s ease-out backwards; }
+/* Pictures fade in when they arrive (js/core.js adds .in), over the card's own colour. */
+.fade-art img.art { opacity: 0; transition: opacity .35s ease-out, transform .4s var(--ease); }
+.fade-art img.art.in { opacity: 1; }
+/* Messages rise into place, and the profile menu opens from its button. */
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 14px); } }
+.toast { animation: toast-in .28s var(--ease); }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+.menu-pop { transform-origin: top right; animation: menu-in .16s var(--ease); }
+/* They leave the same way they came: a closed pop-up and a finished message fade out (js/core.js). */
+@keyframes modal-out { to { opacity: 0; } }
+@keyframes modal-drop { to { opacity: 0; transform: translateY(12px); } }
+.modal-back.leaving { pointer-events: none; animation: modal-out .18s ease-in forwards; }
+.modal-back.leaving .modal { animation: modal-drop .18s ease-in forwards; }
+.toast { transition: opacity .2s ease-in, transform .2s ease-in; }
+.toast.out { opacity: 0; transform: translate(-50%, 8px); }
+/* A change of theme: every colour eases over for a moment. */
+.theme-shift, .theme-shift *, .theme-shift *::before, .theme-shift *::after { transition: background-color .3s ease, color .3s ease, border-color .3s ease, fill .3s ease, stroke .3s ease !important; }
+/* A touch is answered at once: the thing under the finger gives a little. */
+@media (hover: none) {
+  .btn, .chip, .pay-opt, .nav-icon, .lang-btn, .avatar, .acct-nav a, .link-list a { transition: transform .12s var(--ease), background .16s, border-color .15s, opacity .16s; }
+  .btn:active, .chip:active, .pay-opt:active, .acct-nav a:active { transform: scale(.96); }
+  .card:active, .rank-poster:active { transform: scale(.97); }
+  .nav-icon:active, .lang-btn:active, .avatar:active { transform: scale(.92); }
+  .link-list a:active { opacity: .6; }
+}
+/* The bottom menu: a short bar grows over the section that is open, and its icon lifts. */
+.mobile-tabs a { position: relative; }
+.mobile-tabs a::before { content: ''; position: absolute; top: 0; left: 50%; width: 26px; height: 3px; margin-left: -13px; border-radius: 0 0 3px 3px; background: var(--cta-bg); transform: scaleX(0); transition: transform .26s var(--ease); }
+.mobile-tabs a.on::before { transform: scaleX(1); }
+.mobile-tabs a svg { transition: transform .26s var(--ease); }
+.mobile-tabs a.on svg { transform: translateY(-1px) scale(1.1); }
+.mobile-tabs a:active svg { transform: scale(.88); }
+/* The background brightness slider in Account, Settings. */
+.bright { margin: 18px 0 0; max-width: 520px; }
+.bright > span { display: block; font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+.bright-row { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+.bright-row input { flex: 1; min-width: 0; height: 36px; margin: 0; accent-color: var(--cta-bg); }
+.bright .link { margin-left: 4px; text-decoration: underline; color: var(--text); font-weight: 600; }
+/* People who ask their phone for less motion get none of the above. */
+@media (prefers-reduced-motion: reduce) {
+  #app[data-enter] > *, .toast, .menu-pop { animation: none; }
+  .toast { transition: none; }
+  .fade-art img.art { transition: none; }
+  .btn:active, .chip:active, .pay-opt:active, .acct-nav a:active, .card:active, .rank-poster:active, .nav-icon:active, .lang-btn:active, .avatar:active, .mobile-tabs a:active svg { transform: none; }
+  .mobile-tabs a::before, .mobile-tabs a svg { transition: none; }
+}

@@ -2,7 +2,7 @@
 
 const STORE_KEY = 'nexflix.prefs.v1';
 /* Only these preferences stay in the browser. Accounts, membership and progress live in the database. */
-const PREF_KEYS = ['lang', 'theme', 'country', 'subLang', 'quality', 'cookieChoice'];
+const PREF_KEYS = ['lang', 'theme', 'country', 'subLang', 'quality', 'cookieChoice', 'bgLevel'];
 const DEFAULT_BANNER = ['pravegaya', 'maya-3d', 'vijayaba-kollaya', 'the-wife'];
 const DEFAULT_ROWS = ['new', 'trending', 'teledrama', 'cinema', 'dubbed', 'programme', 'soon'];
 const STREAM_LIMIT = 2;
@@ -15,6 +15,7 @@ const store = Object.assign({
   sub: { status: 'none', trialUsed: false },
   payments: [], progress: {}, otherStreams: [],
   subLang: 'si', quality: 'auto', cookieChoice: null,
+  bgLevel: 50, /* background brightness, 0 darkest to 100 lightest; 50 is the design's own shade */
   admin: { over: {}, custom: [], banner: DEFAULT_BANNER.slice(), rows: DEFAULT_ROWS.slice(), links: [] },
 }, loadStore());
 
@@ -29,7 +30,7 @@ function save() {
   if (typeof queueProgressSync === 'function') queueProgressSync();
 }
 
-const ACTIONS = {}, FORMS = {}, CHANGES = {};
+const ACTIONS = {}, FORMS = {}, CHANGES = {}, INPUTS = {};
 ACTIONS.reload = () => location.reload();
 let CLEAN = [];
 
@@ -61,6 +62,7 @@ const ICON_PATHS = {
   home: '<path d="m3 11 9-7 9 7v9h-6v-6H9v6H3z"/>',
   flame: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2.5-6.5C10 9 11 10 11 11c1-2 1-5 1-8z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4.5-7 8-7s7 2 8 7"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   card: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>',
   ticket: '<path d="M3 8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2.5a1.5 1.5 0 0 0 0 3V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2.5a1.5 1.5 0 0 0 0-3zM14 7v10" />',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
@@ -275,10 +277,12 @@ function shapeGrids(list, cell, cls = '') {
 let toastTimer;
 function toast(msg) {
   const el = $('#toast');
-  el.textContent = msg; el.hidden = false;
+  el.textContent = msg; el.hidden = false; el.classList.remove('out');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, 2800);
+  /* It sinks away over a moment, then is taken off the page. */
+  toastTimer = setTimeout(() => { el.classList.add('out'); toastTimer = setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, 220); }, 2800);
 }
+const calmMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 let modalReturnFocus = null, modalOnClose = null;
 function openModal(html, { size = '', label = '', onClose = null } = {}) {
   closeModal(true);
@@ -290,8 +294,17 @@ function openModal(html, { size = '', label = '', onClose = null } = {}) {
   const f = $('.modal-x'); if (f) f.focus();
 }
 function closeModal(silent) {
-  const had = !!$('#modal-root').firstElementChild;
+  const old = $('#modal-root').firstElementChild, had = !!old;
   $$('#modal-root video').forEach(stopVideo);
+  /* The pop-up is closed for the page at once. What the person sees is the same box, moved out of the
+     way of everything else, fading for a moment (css: .modal-back.leaving). */
+  if (old && !silent && !calmMotion()) {
+    const top = old.scrollTop;
+    old.classList.add('leaving'); old.inert = true; old.removeAttribute('data-modal-back'); old.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(old);
+    old.scrollTop = top;
+    setTimeout(() => old.remove(), 200);
+  }
   $('#modal-root').innerHTML = '';
   document.body.style.overflow = '';
   if (had && !silent) {
@@ -315,18 +328,61 @@ async function copyText(text) {
 ACTIONS.copy = el => copyText(el.dataset.text);
 
 /* Theme and language */
+/* Background brightness (Account, Settings). The page colours of the theme all move together: towards
+   black below 50, towards white above it. In the dark theme the words get lighter along with a lighter
+   background, and each range stops where words would become hard to read (checked in the app's tests). */
+const BG_BASE = {
+  dark: { '--bg': '#2C3E3B', '--bg-2': '#334844', '--surface': '#39514D', '--surface-2': '#425D58' },
+  light: { '--bg': '#E6EFEC', '--bg-2': '#D7E4E0', '--surface': '#F4F9F7', '--surface-2': '#CFDEDA' },
+};
+const BG_REACH = { dark: { black: 0.62, white: 0.14 }, light: { black: 0.1, white: 0.8 } };
+const BG_INK = { '--text': '#EDD9C1', '--muted': '#DACBB8' }; /* dark theme words, lightened by up to 60% */
+function mixHex(hex, towards, amount) {
+  return '#' + [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16); return Math.round(v + (towards - v) * amount).toString(16).padStart(2, '0'); }).join('');
+}
+/* Sets the page colours for the chosen brightness and answers the page's background colour. */
+function applyBackground() {
+  const root = document.documentElement, base = BG_BASE[store.theme] || BG_BASE.dark, reach = BG_REACH[store.theme] || BG_REACH.dark;
+  const level = Math.max(0, Math.min(100, Number(store.bgLevel)));
+  const names = Object.keys(base).concat(Object.keys(BG_INK), '--bg-rgb');
+  if (!(level >= 0) || level === 50) { names.forEach(n => root.style.removeProperty(n)); return base['--bg']; }
+  const towards = level < 50 ? 0 : 255, amount = (Math.abs(level - 50) / 50) * (level < 50 ? reach.black : reach.white);
+  Object.keys(base).forEach(n => root.style.setProperty(n, mixHex(base[n], towards, amount)));
+  const bg = mixHex(base['--bg'], towards, amount);
+  root.style.setProperty('--bg-rgb', [1, 3, 5].map(i => parseInt(bg.slice(i, i + 2), 16)).join(', '));
+  Object.keys(BG_INK).forEach(n => {
+    if (store.theme === 'dark' && level > 50) root.style.setProperty(n, mixHex(BG_INK[n], 255, ((level - 50) / 50) * 0.6));
+    else root.style.removeProperty(n);
+  });
+  return bg;
+}
 function applyPrefs() {
   document.documentElement.dataset.theme = store.theme;
   document.documentElement.lang = store.lang;
+  const bg = applyBackground();
   const meta = $('meta[name="theme-color"]');
-  if (meta) meta.content = store.theme === 'dark' ? '#2C3E3B' : '#E6EFEC';
-  /* The phone app colours the bars around the page to match (MainActivity.Bridge). */
-  if (window.NexflixApp) { try { window.NexflixApp.theme(store.theme); } catch (e) { /* the page still works */ } }
+  if (meta) meta.content = bg;
+  /* The phone app colours the bars around the page to match (MainActivity.Bridge). While the opening
+     screen is up the bars keep its colour; they change as it fades (see the nx-opened listener below). */
+  if (window.NexflixApp && !document.documentElement.classList.contains('nx-loading')) {
+    try { window.NexflixApp.bars(bg, store.theme === 'light'); } catch (e) { /* the page still works */ }
+  }
 }
-ACTIONS.toggleTheme = () => { store.theme = store.theme === 'dark' ? 'light' : 'dark'; save(); applyPrefs(); renderChrome(true); };
+/* For a moment every colour on the page eases to its new value instead of snapping (css: .theme-shift). */
+let themeShiftTimer = 0;
+function easeTheme() {
+  if (calmMotion()) return;
+  document.documentElement.classList.add('theme-shift');
+  clearTimeout(themeShiftTimer);
+  themeShiftTimer = setTimeout(() => document.documentElement.classList.remove('theme-shift'), 420);
+}
+ACTIONS.toggleTheme = () => { easeTheme(); store.theme = store.theme === 'dark' ? 'light' : 'dark'; save(); applyPrefs(); renderChrome(true); };
 ACTIONS.toggleLang = () => { store.lang = store.lang === 'si' ? 'en' : 'si'; save(); applyPrefs(); route(true); };
 CHANGES.setLang = el => { store.lang = el.value; save(); applyPrefs(); route(true); };
-CHANGES.setTheme = el => { store.theme = el.value; save(); applyPrefs(); renderChrome(true); };
+CHANGES.setTheme = el => { easeTheme(); store.theme = el.value; save(); applyPrefs(); renderChrome(true); };
+/* The slider changes the page while it is being dragged, so the person sees what they are choosing. */
+INPUTS.bgLevel = el => { store.bgLevel = Number(el.value); save(); applyPrefs(); };
+ACTIONS.bgReset = () => { store.bgLevel = 50; save(); applyPrefs(); const el = $('[data-input="bgLevel"]'); if (el) el.value = 50; };
 CHANGES.setCountry = el => {
   store.country = el.value; save();
   if (store.user) api('profile', { country: el.value }).catch(() => {}); toast(L(`Now viewing as ${COUNTRIES[el.value].name}`, `දැන් ${COUNTRIES[el.value].siName} ලෙස`)); route(true); };
@@ -375,6 +431,7 @@ function navHTML() {
         <div class="menu-pop" id="user-menu" hidden>
           <div class="menu-who"><b>${esc(u.name)}</b>${esc(u.email)}</div>
           <a href="#/account">${icon('user')}${t('account')}</a>
+          <a href="#/account?tab=language">${icon('sliders')}${esc(L('Settings', 'සැකසුම්'))}</a>
           ${u.role === 'admin' ? `<a href="#/admin/dashboard">${icon('grid')}${t('adminPanel')}</a>` : ''}
           <button data-act="signOut">${icon('back')}${t('signOut')}</button>
         </div></div>
@@ -451,7 +508,20 @@ document.addEventListener('change', e => {
   const c = e.target.closest('[data-change]');
   if (c && CHANGES[c.dataset.change]) CHANGES[c.dataset.change](c, e);
 });
+window.addEventListener('nx-opened', () => applyPrefs());
+document.addEventListener('input', e => {
+  const c = e.target.closest('[data-input]');
+  if (c && INPUTS[c.dataset.input]) INPUTS[c.dataset.input](c, e);
+});
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && $('#modal-root').firstElementChild) closeModal();
 });
+/* Pictures fade in when they have arrived, instead of popping in. The stylesheet hides them only while
+   this is switched on, so a picture can never stay hidden because this code did not run. */
+const showArt = e => { if (e.target.tagName === 'IMG' && e.target.classList.contains('art')) e.target.classList.add('in'); };
+document.addEventListener('load', showArt, true);
+document.addEventListener('error', showArt, true);
+document.documentElement.classList.add('fade-art');
+/* Pictures that are already in memory show at once (going back to a list must not flicker). */
+function showLoadedArt() { $$('img.art:not(.in)').forEach(i => { if (i.complete) i.classList.add('in'); }); }
 window.addEventListener('scroll', onScroll, { passive: true });
