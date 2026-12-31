@@ -60,10 +60,24 @@ const submit = form => page.$eval(`form[data-form=${form}] button:not([type=butt
 const email = `test-${Date.now()}@example.com`;
 
 console.log('Start');
-await page.goto(`${APP}/index.html`, { waitUntil: 'networkidle0' });
+// A stand-in for the Android side: it notes when the page asks for the bars around it to be coloured,
+// and whether the opening screen was still up at that moment.
+await page.evaluateOnNewDocument(() => {
+  window.barCalls = [];
+  window.NexflixApp = { bars: (colour, light) => window.barCalls.push({ colour, light, opening: document.documentElement.classList.contains('nx-loading') }) };
+});
+const began = Date.now();
+await page.goto(`${APP}/index.html`, { waitUntil: 'domcontentloaded' });
+const openingLook = await page.evaluate(() => getComputedStyle(document.getElementById('nx-loader')).backgroundImage);
 await at('#/welcome');
 check(true, 'opens on the welcome page with no server');
 check(await page.evaluate(() => ON_DEVICE), 'knows it is running inside the app');
+await page.waitForFunction(() => !document.documentElement.classList.contains('nx-loading'));
+const openingFor = Date.now() - began;
+check(openingFor >= 1400 && openingFor < 4000, 'the opening screen stays long enough to be seen, and no longer', `${openingFor} ms`);
+check(openingLook.includes('rgb(44, 62, 59)') && !openingLook.includes('rgb(27, 39, 37)'), 'the opening screen ends in the same colour as the bars around it', openingLook);
+const bars = await page.evaluate(() => window.barCalls);
+check(bars.length > 0 && bars.every(c => !c.opening) && bars[0].colour.toLowerCase() === '#2c3e3b' && bars[0].light === false, 'the bars keep the opening colour until the opening screen has gone', JSON.stringify(bars));
 await page.waitForFunction(() => !document.getElementById('nx-loader'));
 check(await page.evaluate(() => document.fonts.check('700 20px "Space Grotesk"') && document.fonts.check('16px Manrope') && document.fonts.check('16px "Noto Sans Sinhala"', 'සිංහල')), 'its own fonts are loaded');
 await shot('1-welcome');
@@ -239,6 +253,76 @@ await open('#/account?tab=screens');
 check((await text('.device')).includes('This phone'), 'the account page calls this device a phone', await text('.device'));
 await open('#/account?tab=help');
 check((await page.$$('.link-list a')).length === 9, 'every help and policy page can be reached from the account page');
+console.log('Movement between pages');
+// Which way the new page came in: the page sets this, and the stylesheet animates from it.
+const entered = () => page.evaluate(() => { const first = document.querySelector('#app').firstElementChild; return `${document.querySelector('#app').dataset.enter} ${getComputedStyle(first).animationName}`; });
+// This computer may itself be set to show fewer animations, which the page respects: ask for the usual setting.
+await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+await open('#/');
+await touch('.mobile-tabs a[href="#/browse/cinema"]');
+check(await entered() === 'fade page-fade', 'a section from the bottom menu fades in', await entered());
+await page.waitForFunction(() => [...document.querySelectorAll('#app img.art')].filter(i => i.getBoundingClientRect().top < innerHeight).every(i => i.complete && getComputedStyle(i).opacity === '1'), { timeout: 8000 }).then(() => check(true, 'posters fade in once they have loaded, and none stays hidden'), () => check(false, 'posters fade in once they have loaded, and none stays hidden', 'some poster on screen is still invisible'));
+await touch('#app a.card');
+check(await entered() === 'forward page-forward', 'opening a film slides it in from the right', await entered());
+await backKey();
+check(await entered() === 'back page-back', 'going back slides the list in from the left', await entered());
+await touch('#app a.card');
+await touch('.title-page .btn-primary');
+check((await entered()).startsWith('fade '), 'the player fades in', await entered());
+await backKey(); await backKey();
+await open('#/title/maya-3d');
+await touch('[data-act=shareTitle]');
+// A closed pop-up is gone for the page at once (Back and typing must not reach it), while a copy of it fades away.
+const closing = await page.evaluate(() => { closeModal(); return { open: !!document.querySelector('#modal-root').firstElementChild, fading: !!document.querySelector('.modal-back.leaving'), scroll: document.body.style.overflow }; });
+await sleep(450);
+check(!closing.open && closing.fading && closing.scroll === '' && !(await page.$('.modal-back')), 'a pop-up fades away when it is closed, and leaves nothing behind', JSON.stringify(closing));
+const easing = await page.evaluate(() => { ACTIONS.toggleTheme(); return document.documentElement.classList.contains('theme-shift'); });
+await sleep(700);
+check(easing && await page.evaluate(() => !document.documentElement.classList.contains('theme-shift') && getComputedStyle(document.body).backgroundColor === 'rgb(230, 239, 236)'), 'the colours ease over when the theme changes');
+await page.evaluate(() => ACTIONS.toggleTheme());
+await sleep(700);
+await backKey();
+await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+await touch('#app a.card');
+check((await entered()).endsWith(' none'), 'with "remove animations" switched on in the phone, pages simply appear', await entered());
+await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+await backKey();
+
+console.log('Background brightness');
+// How easy words are to read on a background: 4.5 or more is the usual standard for body text.
+const readable = () => page.evaluate(() => {
+  const lum = c => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const css = name => { const d = document.createElement('i'); d.style.color = `var(${name})`; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+  const ratio = (a, b) => { const x = lum(css(a)), y = lum(css(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  return { bg: getComputedStyle(document.body).backgroundColor, worst: Math.min(ratio('--text', '--bg'), ratio('--text', '--surface'), ratio('--muted', '--bg'), ratio('--muted', '--surface')).toFixed(2) };
+});
+const slide = async v => { await page.$eval('[data-input=bgLevel]', (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, v); await sleep(500); return readable(); };
+await open('#/');
+await touch('.avatar');
+await touch('#user-menu a[href="#/account?tab=language"]');
+check(await hashNow() === '#/account?tab=language' && !!(await page.$('[data-input=bgLevel]')), 'the profile menu has a Settings link', await hashNow());
+await open('#/account');
+check(await page.$eval('.acct-nav a[href="#/account?tab=language"]', el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }).catch(() => false), 'the Settings tab is on screen without swiping the tab strip sideways');
+await touch('.acct-nav a[href="#/account?tab=language"]');
+check(!!(await page.$('[data-input=bgLevel]')) && (await text('.acct-nav a.on')) === 'Settings', 'Account has a Settings page with a background brightness slider', await text('.acct-nav a.on'));
+const normal = await readable(), darkest = await slide(0);
+await shot('9-settings-darkest');
+const lightest = await slide(100);
+await shot('10-settings-lightest');
+const sum = c => c.match(/\d+/g).slice(0, 3).reduce((n, v) => n + Number(v), 0);
+check(normal.bg === 'rgb(44, 62, 59)' && sum(darkest.bg) < sum(normal.bg) - 60 && sum(lightest.bg) > sum(normal.bg) + 40, 'the slider makes the background darker and lighter', JSON.stringify([darkest.bg, normal.bg, lightest.bg]));
+check(darkest.worst >= 4.5 && lightest.worst >= 4.5, 'words stay easy to read at both ends', JSON.stringify([darkest, lightest]));
+await slide(20);
+await page.reload({ waitUntil: 'networkidle0' });
+check((await readable()).bg !== normal.bg && await page.evaluate(() => store.bgLevel) === 20, 'the choice is kept after closing the app');
+await page.evaluate(() => ACTIONS.toggleTheme());
+await sleep(700);
+const lightDark = await slide(0), lightBright = await slide(100);
+check(sum(lightDark.bg) < sum(lightBright.bg) && lightDark.worst >= 4.5 && lightBright.worst >= 4.5, 'it also works in the light theme', JSON.stringify([lightDark, lightBright]));
+await page.evaluate(() => ACTIONS.toggleTheme());
+await sleep(700);
+await touch('[data-act=bgReset]');
+check((await readable()).bg === normal.bg && await page.evaluate(() => store.bgLevel) === 50, 'Reset brings the usual background back', (await readable()).bg);
 check(outside.length === 0, 'nothing was asked from the internet', outside.join(', '));
 check(errors.length === 0, 'no errors on the page', errors.join('\n'));
 

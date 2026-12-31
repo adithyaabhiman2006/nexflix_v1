@@ -1,6 +1,7 @@
 // Checks the real Android app on a phone or the emulator that is connected with adb.
 // It installs the test build (app-debug.apk), which lets this script look inside the app's page.
 // Usage (from the project folder):  node android/tests/app-on-phone.mjs [screenshot folder]
+import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,6 +65,26 @@ async function finger(selector) {
   await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await sleep(900);
 }
+/** A finger tap part of the way along an element (0 = left edge, 1 = right edge): this is how a slider is set by touch. */
+async function fingerAlong(selector, part) {
+  const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width * ${part}, r.y + r.height / 2]; })()`);
+  if (!at) { check(false, 'find ' + selector, 'not on the page'); return; }
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at[0], y: at[1] }] });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(900);
+}
+/** The colour of the very top of the screen (the bar with the clock), read from a screenshot: "r, g, b". */
+function topOfScreen() {
+  const png = execFileSync(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 });
+  const width = png.readUInt32BE(16), bytes = png[25] === 6 ? 4 : 3;
+  const parts = [];
+  for (let at = 8; at < png.length;) { const size = png.readUInt32BE(at), kind = png.toString('latin1', at + 4, at + 8); if (kind === 'IDAT') parts.push(png.subarray(at + 8, at + 8 + size)); at += size + 12; }
+  const raw = zlib.inflateSync(Buffer.concat(parts)), row = Buffer.from(raw.subarray(1, 1 + width * bytes)), filter = raw[0];
+  // First row of the picture: there is no row above it, so only the pixel to the left matters.
+  for (let i = bytes; i < row.length; i++) { if (filter === 1 || filter === 4) row[i] = (row[i] + row[i - bytes]) & 255; else if (filter === 3) row[i] = (row[i] + (row[i - bytes] >> 1)) & 255; }
+  const x = Math.floor(width / 2) * bytes;
+  return `${row[x]}, ${row[x + 1]}, ${row[x + 2]}`;
+}
 const backButton = async () => { adb('shell', 'input', 'keyevent', '4'); await sleep(900); };
 async function until(expression, label, ms = 15000) {
   const start = Date.now();
@@ -114,7 +135,9 @@ await sleep(400);
 await js(`document.querySelectorAll('#app a.card')[4].setAttribute('data-test', 'pick')`);
 await finger('[data-test=pick]');
 const film = await js(`location.hash`);
+const cameIn = await js(`document.querySelector('#app').dataset.enter`);
 await backButton();
+check(cameIn === 'forward' && await js(`document.querySelector('#app').dataset.enter`) === 'back', 'a film slides in, and Back slides the list back', cameIn);
 const backAt = await js(`location.hash + ' ' + Math.round(scrollY / 10) * 10`);
 check(film.startsWith('#/title/') && backAt === '#/browse/cinema 300', 'Back from a film returns to the same place in the list', `${film} then ${backAt}`);
 await finger('[data-act=toggleTheme]');
@@ -129,6 +152,21 @@ await sleep(1200);
 check(!adb('shell', 'dumpsys', 'activity', 'activities').split('\n').filter(l => /topResumedActivity|mResumedActivity/.test(l)).join(' ').includes(ID), 'Back on the home page leaves the app');
 await launch();
 check(await js(`(location.hash || '#/') === '#/' && !!store.user && !!document.querySelector('.hero')`), 'opening it again shows the home page, still signed in');
+
+console.log('Background brightness');
+await finger('.mobile-tabs a[href="#/account"]');
+await finger('.acct-nav a[href="#/account?tab=language"]');
+const usual = topOfScreen();
+await fingerAlong('[data-input=bgLevel]', 0.08);
+const darker = await js(`store.bgLevel + ' ' + getComputedStyle(document.body).backgroundColor`);
+const darkTop = topOfScreen();
+shot('4c-darker-background');
+const total = c => c.match(/\d+/g).slice(0, 3).reduce((n, v) => n + Number(v), 0);
+check(usual === '44, 62, 59' && Number(darker.split(' ')[0]) < 30 && total(darker.slice(darker.indexOf('rgb'))) < 120, 'sliding left in Settings makes the background darker', `${usual} then ${darker}`);
+check(darker.endsWith(`rgb(${darkTop})`), 'the bar at the top of the phone takes the same colour', `${darkTop} and ${darker}`);
+await finger('[data-act=bgReset]');
+check(topOfScreen() === usual && await js(`store.bgLevel`) === 50, 'Reset brings the usual background back', topOfScreen());
+await backButton();
 
 console.log('Player');
 await js(`location.hash = '#/watch/maya-3d/trailer'`);
