@@ -393,3 +393,25 @@ label.co-card { cursor: pointer; }
   .cat-page .chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); scrollbar-width: none; }
   .cat-page .chip { flex: none; }
 }
+
+/* New & coming (canvas 07-26): release date beside the artwork. */
+.new-page .page-title { margin-bottom: 24px; }
+.new-page h2 { font: 700 clamp(19px, 1.7vw, 24px) var(--display); margin-bottom: 16px; }
+.coming-list { list-style: none; margin: 0 0 44px; padding: 0; display: grid; gap: 24px; }
+.coming-item { display: grid; grid-template-columns: 64px minmax(0, 380px) minmax(0, 1fr); gap: 0 24px; align-items: center; }
+.coming-date { align-self: start; padding-top: 4px; text-align: center; }
+.coming-date span { display: block; color: var(--accent); font-size: 14px; font-weight: 700; text-transform: uppercase; }
+.coming-date b { font: 700 34px/1.1 var(--display); }
+.coming-art { position: relative; display: block; aspect-ratio: 584 / 300; border-radius: 10px; overflow: hidden; }
+.coming-copy h3 { font-size: 20px; margin-bottom: 4px; }
+.coming-copy h3 span { color: var(--accent); }
+.coming-copy p { color: var(--muted); font-size: 15px; }
+.coming-copy { display: flex; flex-direction: column; align-items: flex-start; }
+.coming-copy .btn { order: 1; margin-top: 14px; }
+@media (max-width: 760px) {
+  .coming-item { grid-template-columns: 48px minmax(0, 1fr); gap: 0 14px; }
+  .coming-copy { grid-column: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding-top: 10px; }
+  .coming-copy h3 { font-size: 17px; margin: 0; }
+  .coming-copy .btn { order: 0; margin: 0; }
+  .coming-copy p { grid-column: 1 / -1; font-size: 14px; }
+}

@@ -77,6 +77,12 @@ export const STRINGS = {
   rowNew: ['New on {brand}', '{brand} හි අලුත්'],
   rowTrending: ['Trending in {country}', '{country} හි ජනප්‍රිය'],
   rowSoon: ['Coming soon', 'ළඟදීම'],
+  /* New & coming, canvas 07-26 */
+  remindMe: ['Remind me', 'මතක් කරන්න'],
+  reminderSet: ['Reminder set', 'සකසා ඇත'],
+  reminderFailed: ["That didn't save. Please try again.", 'එය සුරැකුණේ නැත. නැවත උත්සාහ කරන්න.'],
+  trailerAvailable: ['trailer available', 'පෙරදැක්ම ඇත'],
+  comingEmpty: ['Nothing new to show yet. Check back soon.', 'තවම අලුත් කිසිවක් නැත. ළඟදීම නැවත බලන්න.'],
   rowTrailers: ['Trailers', 'පෙරදැක්ම්'],
   more: ['More in {cat}', '{cat} තවත්'],
   all: ['All', 'සියල්ල'],
