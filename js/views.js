@@ -320,9 +320,10 @@ function viewTitle(id) {
   const resume = prog && !prog.done;
   const playText = resume && isSeries(ti) ? `${t('resume')} S${prog.s} · E${prog.e}` : playLabel(ti);
   let actions = '';
-  if (upcoming) actions = `<a class="btn btn-primary btn-lg" href="#/watch/${ti.id}/trailer">${icon('film')}${esc(t('freeTrailer'))}</a>`;
+  const hasTrailer = !ON_DEVICE || !!ti.trailer; /* the app offers a trailer only when it holds the video */
+  if (upcoming) actions = hasTrailer ? `<a class="btn btn-primary btn-lg" href="#/watch/${ti.id}/trailer">${icon('film')}${esc(t('freeTrailer'))}</a>` : '';
   else if (!blocked && !expired) actions = `<a class="btn btn-primary btn-lg" href="${playHref(ti)}">${icon('play')}${esc(playText)}</a>
-    <a class="btn btn-quiet btn-lg" href="#/watch/${ti.id}/trailer">${esc(L('Trailer', 'ට්‍රේලරය'))}</a>`;
+    ${hasTrailer ? `<a class="btn btn-quiet btn-lg" href="#/watch/${ti.id}/trailer">${esc(L('Trailer', 'ට්‍රේලරය'))}</a>` : ''}`;
   actions += `<button class="btn btn-ghost btn-lg" data-act="shareTitle" data-id="${ti.id}">${icon('share')}${esc(L('Share link', 'සබැඳිය බෙදාගන්න'))}</button>`;
   const meta = [ti.year, ti.genres.map(genreName).join(', '), isSeries(ti) ? `${seasonText(ti)} · ${t('minutes', { n: ti.mins })} ${L('episodes', 'කථාංග')}` : t('minutes', { n: ti.mins })].filter(Boolean);
   const startSeason = prog ? prog.s : 1;

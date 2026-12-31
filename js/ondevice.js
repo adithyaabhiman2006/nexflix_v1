@@ -6,6 +6,7 @@
 
 /* The address the Android app shows its packed files under (android/.../SiteFiles.java). */
 const ON_DEVICE = location.hostname === 'appassets.androidplatform.net';
+if (ON_DEVICE) document.documentElement.classList.add('in-app'); /* css/style.css has a few rules for the app only */
 /* The website's address, for links shared from the app. Change it when the site gets its own address. */
 const SHARE_BASE = ON_DEVICE ? 'https://nexflix-yla9.onrender.com/' : location.origin + location.pathname;
 

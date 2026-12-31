@@ -320,6 +320,8 @@ function applyPrefs() {
   document.documentElement.lang = store.lang;
   const meta = $('meta[name="theme-color"]');
   if (meta) meta.content = store.theme === 'dark' ? '#2C3E3B' : '#E6EFEC';
+  /* The phone app colours the bars around the page to match (MainActivity.Bridge). */
+  if (window.NexflixApp) { try { window.NexflixApp.theme(store.theme); } catch (e) { /* the page still works */ } }
 }
 ACTIONS.toggleTheme = () => { store.theme = store.theme === 'dark' ? 'light' : 'dark'; save(); applyPrefs(); renderChrome(true); };
 ACTIONS.toggleLang = () => { store.lang = store.lang === 'si' ? 'en' : 'si'; save(); applyPrefs(); route(true); };
@@ -387,6 +389,11 @@ function navHTML() {
 }
 function footerHTML() {
   const links = [['about', 'ftAbout'], ['help', 'ftHelp'], ['contact', 'ftContact'], ['terms', 'ftTerms'], ['privacy', 'ftPrivacy'], ['cookies', 'ftCookies'], ['refunds', 'ftRefund'], ['copyright', 'ftCopyright'], ['ratings', 'ftRatings']];
+  /* The app has no website footer: the same pages are under Account, Help & policies.
+     Before signing in, a short one keeps help and the terms within reach. */
+  if (ON_DEVICE) return store.user ? '' : `<div class="site-footer app-footer">
+    <div class="footer-links">${['help', 'terms', 'privacy'].map(k => links.find(l => l[0] === k)).map(l => `<a href="#/info/${l[0]}">${esc(t(l[1]))}</a>`).join('')}</div>
+    <p class="footer-small">${esc(t('ftDemoApp'))}</p></div>`;
   const methods = COUNTRIES[store.country].methods;
   return `<div class="site-footer">
     <div class="footer-top"><a class="brand" href="#/">${logoHTML()}</a>
@@ -401,7 +408,7 @@ function footerHTML() {
   </div>`;
 }
 function renderCookie() {
-  const needs = COUNTRIES[store.country].cookies && !store.cookieChoice;
+  const needs = COUNTRIES[store.country].cookies && !store.cookieChoice && !ON_DEVICE; /* the app keeps no cookies */
   $('#cookie-root').innerHTML = needs ? `<div class="cookie" role="dialog" aria-label="Cookies"><span>${esc(t('cookieMsg'))}</span><span class="acts">
     <button class="btn btn-ghost btn-sm" data-act="cookie" data-v="essential">${esc(t('cookieReject'))}</button>
     <button class="btn btn-primary btn-sm" data-act="cookie" data-v="all">${esc(t('cookieAccept'))}</button></span></div>` : '';
@@ -420,6 +427,17 @@ function onScroll() { const n = $('.nav'); if (n) n.classList.toggle('solid', wi
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
   if (a && ACTIONS[a.dataset.act]) { e.preventDefault(); ACTIONS[a.dataset.act](a, e); }
+  else {
+    /* Pages that take the place of the one before, so Back does not walk through them again:
+       the app's bottom menu, and moving from one video to another inside the player. */
+    const link = e.target.closest('a[href^="#/"]');
+    const to = link && link.getAttribute('href');
+    if (link && ((ON_DEVICE && link.closest('.mobile-tabs')) || (/^#\/watch\//.test(to) && /^#\/watch\//.test(location.hash)))) {
+      e.preventDefault();
+      if (to === (location.hash || '#/')) window.scrollTo({ top: 0, behavior: 'smooth' });
+      else swap(to);
+    }
+  }
   if (e.target.matches('[data-modal-back]')) closeModal();
   const m = $('#user-menu');
   if (m && !m.hidden && !e.target.closest('.menu')) m.hidden = true;

@@ -184,7 +184,7 @@ function viewAccount() {
       const streamingOthers = store.otherStreams.filter(d => d.streaming).length;
       return `<section class="panel"><h2>${esc(L('Screens in use', 'භාවිතයේ ඇති තිර'))}</h2>
         <p class="muted" style="font-size:14.5px;margin-bottom:6px">${esc(L(`Your plan allows ${STREAM_LIMIT} screens at once. ${streamingOthers} in use on other devices right now.`, `එකවර තිර ${STREAM_LIMIT}ක් සඳහා අවසර ඇත. දැන් වෙනත් උපාංගවල ${streamingOthers}ක් භාවිතයේ.`))}</p>
-        <div class="device">${icon('laptop')}<div class="grow"><b>${esc(L('This browser', 'මෙම බ්‍රව්සරය'))}</b><small>${esc(COUNTRIES[store.country].name)}</small></div></div>
+        <div class="device">${icon(ON_DEVICE ? 'phone' : 'laptop')}<div class="grow"><b>${esc(ON_DEVICE ? L('This phone', 'මෙම දුරකථනය') : L('This browser', 'මෙම බ්‍රව්සරය'))}</b><small>${esc(COUNTRIES[store.country].name)}</small></div></div>
         ${store.otherStreams.map(d => `<div class="device">${icon(d.icon)}<div class="grow"><b>${esc(d.name)}</b><small>${esc(d.where)} · ${d.streaming ? esc(L('Streaming now', 'දැන් නරඹමින්')) : esc(L('Idle', 'නිෂ්ක්‍රීය'))}</small></div>
           ${d.streaming ? `<button class="btn btn-ghost btn-sm" data-act="stopStream" data-id="${d.id}">${esc(L('Stop stream', 'නවත්වන්න'))}</button>` : ''}
           <button class="btn btn-ghost btn-sm" data-act="removeDevice" data-id="${d.id}">${esc(t('signOut'))}</button></div>`).join('')}
@@ -201,7 +201,7 @@ function viewAccount() {
         <label class="field"><span>${esc(L('Voucher code', 'වවුචර් කේතය'))}</span><input class="input" name="code" required placeholder="NXF-XXXX-XXXX-XXXX" autocomplete="off" style="text-transform:uppercase"><div class="field-hint">${esc(L('Each code works once and adds the time printed on it.', 'එක් කේතයක් එක් වරක් පමණි. එහි සඳහන් කාලය එකතු කරයි.'))}${voucherTestHint()}</div></label>
         <div class="form-err" role="alert"></div><button class="btn btn-primary">${esc(t('redeem'))}</button></form>`}</section>`,
     help: () => `<section class="panel"><h2>${esc(L('Help & policies', 'උදව් සහ ප්‍රතිපත්ති'))}</h2>
-      <ul class="link-list">${[['help', 'ftHelp'], ['contact', 'ftContact'], ['terms', 'ftTerms'], ['privacy', 'ftPrivacy'], ['refunds', 'ftRefund'], ['cookies', 'ftCookies']].map(x => `<li><a href="#/info/${x[0]}">${esc(t(x[1]))}${icon('right')}</a></li>`).join('')}</ul></section>`,
+      <ul class="link-list">${[['about', 'ftAbout'], ['help', 'ftHelp'], ['contact', 'ftContact'], ['terms', 'ftTerms'], ['privacy', 'ftPrivacy'], ['refunds', 'ftRefund'], ['cookies', 'ftCookies'], ['copyright', 'ftCopyright'], ['ratings', 'ftRatings']].map(x => `<li><a href="#/info/${x[0]}">${esc(t(x[1]))}${icon('right')}</a></li>`).join('')}</ul></section>`,
   };
   app().innerHTML = `<div class="page acct-page">
     <aside class="acct-side"><h1 class="page-title">${esc(t('account'))}</h1>

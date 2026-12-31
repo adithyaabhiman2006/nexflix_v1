@@ -31,9 +31,9 @@ function viewWatch(id, seg1, seg2) {
     <div class="stage">${art(ti, 'lg')}</div>
     <div class="subs" id="p-subs" aria-live="off"></div>
     <div class="p-top">
-      <a class="p-btn" href="${back}" aria-label="${esc(L('Back', 'ආපසු'))}">${icon('back')}</a>
+      <a class="p-btn" href="${back}" data-act="back" aria-label="${esc(L('Back', 'ආපසු'))}">${icon('back')}</a>
       <div class="p-title">${esc(heading)}<small>${esc([altNm(ti), sub].filter(Boolean).join(' · '))}</small></div>
-      <span class="demo-tag">${esc(L('Demo playback, no video file', 'ආදර්ශන වාදනය, වීඩියෝ ගොනුවක් නැත'))}</span>
+      <span class="demo-tag">${esc(ON_DEVICE ? L('Sample only. The real video has not been added yet.', 'ආදර්ශනයක් පමණි. සැබෑ වීඩියෝව තවම එක් කර නැත.') : L('Demo playback, no video file', 'ආදර්ශන වාදනය, වීඩියෝ ගොනුවක් නැත'))}</span>
     </div>
     <div class="p-center" id="p-center"></div>
     <div class="p-bottom">
@@ -53,13 +53,14 @@ function viewWatch(id, seg1, seg2) {
     <div id="p-panel-slot"></div><div id="p-next-slot"></div>
     ${block ? `<div class="p-block"><div>${block}</div></div>` : ''}
   </div>`;
-  if (block) { const c = $('.p-bottom'); c.style.display = 'none'; return; }
+  if (block) { $('.p-bottom').style.display = 'none'; $('.demo-tag').remove(); return; }
   startPlayer(ti, { trailer, s, e, ep });
 }
 
 function watchBlock(ti, trailer, ep, s, e) {
   if (!inCountry(ti)) return `<h2>${esc(t('notAvailable', { country: countryName(store.country) }))}</h2><p>${esc(t('notAvailableBody'))}</p><div class="acts"><a class="btn btn-primary" href="${store.user ? '#/' : '#/welcome'}">${esc(t('backHome'))}</a></div>`;
-  if (trailer) return '';
+  /* The website shows a sample player for a trailer that has no file. The app says so instead. */
+  if (trailer) return ON_DEVICE && !ti.trailer ? `<h2>${esc(L('No trailer yet', 'පෙරදැක්මක් තවම නැත'))}</h2><p>${esc(nm(ti))}</p><div class="acts"><a class="btn btn-primary" href="#/title/${ti.id}" data-act="back">${esc(L('Back', 'ආපසු'))}</a></div>` : '';
   if (!licensed(ti)) return `<h2>${esc(L('No longer available', 'දැන් ලබාගත නොහැක'))}</h2><p>${esc(L('The licence period for this title has ended.', 'මෙම මාතෘකාවේ බලපත්‍ර කාලය අවසන්.'))}</p><div class="acts"><a class="btn btn-primary" href="#/">${esc(t('backHome'))}</a></div>`;
   if (isUpcoming(ti) || ti.status === 'draft') return `<h2>${esc(ti.status === 'draft' ? L('Not published yet', 'තවම ප්‍රකාශ කර නැත') : t('releases', { date: fmtDate(ti.releaseAt) }))}</h2><p>${esc(L('You can watch the trailer in the meantime.', 'ඒ අතරතුර පෙරදැක්ම නරඹන්න.'))}</p><div class="acts"><a class="btn btn-primary" href="#/watch/${ti.id}/trailer">${esc(t('freeTrailer'))}</a><a class="btn btn-ghost" href="#/">${esc(t('backHome'))}</a></div>`;
   if (ep && ep.releaseAt) return `<h2>${esc(t('releases', { date: fmtDate(ep.releaseAt, { weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) }))}</h2><p>${esc(t('episode', { n: e }))}</p><div class="acts"><a class="btn btn-primary" href="#/title/${ti.id}">${esc(t('episodes'))}</a></div>`;
@@ -120,7 +121,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   function goNext() {
     store.progress[ti.id] = { s: nxt.s, e: nxt.e, pos: 0, dur: 60, ts: Date.now(), done: false };
     save();
-    location.replace(`#/watch/${ti.id}/${nxt.s}/${nxt.e}`);
+    swap(`#/watch/${ti.id}/${nxt.s}/${nxt.e}`);
   }
   function finish() {
     setPlaying(false);
