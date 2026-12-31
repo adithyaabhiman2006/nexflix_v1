@@ -28,6 +28,7 @@ npm run test:e2e     # every account flow in headless Chrome; needs `npm run dev
 npm run test:e2e:plans  # plans, checkout and the payment simulator; same needs
 npm run test:e2e:search # search in Sinhala and English letters; same needs
 npm run test:e2e:browse # category pages, filters and sorting; same needs
+npm run test:e2e:new    # New & coming, and reminders; same needs
 ```
 
 ## Layout
@@ -40,7 +41,8 @@ npm run test:e2e:browse # category pages, filters and sorting; same needs
 | `src/core/` | Money and access rules (payments, subscriptions, territory, stream limits). Only code here may change them. |
 | `src/core/billing/` | Plans and prices, checkout, subscriptions and payments. Access starts only when the provider confirms a payment. |
 | `src/core/search/` | Title search rules: Sinhala script or English letters, forgiving about spelling. Moves to PostgreSQL trigrams with the titles. |
-| `src/core/catalogue/` | Filters and sorting for the category pages. |
+| `src/core/catalogue/` | Filters and sorting for the category pages, and what counts as new or coming. |
+| `src/core/reminders.ts` | "Remind me" on titles that aren't out yet. Reminders are saved; nothing sends them yet. |
 | `src/app/[lang]/(checkout)/` | Plans, the result after paying, and the development payment simulator. No site nav or footer. |
 | `src/components/` | Shared parts: nav, footer, card, row, popup, toast, cookie card. |
 | `src/i18n/strings.ts` | All interface text, English and Sinhala side by side. The Sinhala needs a native-speaker check. |
