@@ -10,11 +10,12 @@
   <!-- Stylesheets load in the background (media="print", switched on by js/loader.js) so the loading screen below paints at once.
        The loading screen covers the page until they and the images have arrived. -->
   <link rel="stylesheet" href="css/fonts.css?v=1" media="print" data-nx-async>
-  <link rel="stylesheet" href="css/style.css?v=35" media="print" data-nx-async>
-  <noscript><link rel="stylesheet" href="css/style.css?v=35"></noscript>
+  <link rel="stylesheet" href="css/style.css?v=36" media="print" data-nx-async>
+  <noscript><link rel="stylesheet" href="css/style.css?v=36"></noscript>
   <!-- Loading screen: styled here (not in style.css) so it shows instantly, even on a slow connection. -->
   <style>
-    html, body { background: #2C3E3B; margin: 0; }
+    html { background: #2C3E3B; }
+    body { margin: 0; }
     #nx-loader { position: fixed; inset: 0; z-index: 99999; display: grid; place-items: center;
       background: radial-gradient(120% 90% at 50% 40%, #344A46 0%, #2C3E3B 45%, #1B2725 100%);
       color: #EDD9C1; font-family: 'Space Grotesk', 'Manrope', system-ui, sans-serif;
@@ -88,13 +89,13 @@
   <!-- Raise ?v= after changing these files so browsers don't keep running a saved copy. -->
   <script src="js/data.js?v=12"></script>
   <script src="js/i18n.js?v=6"></script>
-  <script src="js/core.js?v=18"></script>
-  <script src="js/ondevice.js?v=1"></script>
+  <script src="js/core.js?v=19"></script>
+  <script src="js/ondevice.js?v=2"></script>
   <script src="js/backend.js?v=6"></script>
-  <script src="js/views.js?v=20"></script>
-  <script src="js/player.js?v=5"></script>
-  <script src="js/account.js?v=8"></script>
+  <script src="js/views.js?v=21"></script>
+  <script src="js/player.js?v=6"></script>
+  <script src="js/account.js?v=9"></script>
   <script src="js/admin.js?v=15"></script>
-  <script src="js/router.js?v=10"></script>
+  <script src="js/router.js?v=11"></script>
 </body>
 </html>

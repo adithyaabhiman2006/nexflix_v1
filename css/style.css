@@ -65,6 +65,8 @@
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* Wins over the loading screen's dark page colour in index.html, so the light theme gets its light page. */
+html[data-theme] { background: var(--bg); }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 500 16px/1.5 var(--font); min-height: 100vh; display: flex; flex-direction: column;
@@ -589,6 +591,9 @@ input[type=range].scrub::-moz-range-thumb { width: 15px; height: 15px; border-ra
   .mobile-tabs {
     display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; background: var(--bg-2); border-top: 1px solid var(--line);
     padding-bottom: env(safe-area-inset-bottom);
+    /* It sits inside #nav, which lets taps fall through to the page. Without this a tap on the menu
+       lands on whatever is behind it: a poster, or nothing at all. */
+    pointer-events: auto;
   }
   .mobile-tabs a { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 2px 7px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
   .mobile-tabs a.on { color: var(--text); font-weight: 700; }
@@ -625,7 +630,10 @@ input[type=range].scrub::-moz-range-thumb { width: 15px; height: 15px; border-ra
   .ep { grid-template-columns: 22px 92px 1fr; gap: 9px; padding: 10px 2px; }
   .ep-syn { display: none; }
   .ep-head { flex-direction: column; gap: 0; }
-  .demo-tag { display: none; }
+  /* On a phone the note sits under the title, where there is room for it. */
+  .p-top { flex-wrap: wrap; row-gap: 8px; }
+  .p-title { flex: 1 1 calc(100% - 70px); }
+  .demo-tag { margin-left: 0; white-space: normal; }
   .p-ctrls .label { display: none; }
   .p-ctrls .spacer { margin-left: auto; }
   .kv { grid-template-columns: 1fr; gap: 0; }
@@ -1067,7 +1075,17 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 @media (max-width: 1040px) {
   /* Room for the bottom menu, including the home-bar area on newer phones. */
   body.has-tabs { padding-bottom: calc(58px + env(safe-area-inset-bottom, 0px)); }
+  /* Messages show above the bottom menu, not on top of it. */
+  body.has-tabs .toast { bottom: calc(58px + env(safe-area-inset-bottom, 0px) + 14px); }
 }
+/* ---- Inside the phone app ---- */
+/* It should feel like an app, not a web page: no grey flash on taps, no selecting the menu's words
+   with a long press, no rubber-band pull at the top. Typing boxes stay selectable. */
+.in-app { -webkit-tap-highlight-color: transparent; }
+.in-app body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior-y: none; }
+.in-app input, .in-app textarea, .in-app .page-narrow { -webkit-user-select: text; user-select: text; }
+.app-footer { padding-top: 22px; padding-bottom: 26px; }
+.app-footer .footer-links { margin: 0 0 10px; }
 @media (max-width: 760px) {
   /* Tapping search opens the box across the top menu, so the language button and profile stay on screen. */
   .nav-right { min-width: 0; }
