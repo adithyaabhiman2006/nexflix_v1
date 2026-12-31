@@ -1,4 +1,5 @@
-/* Simulated player. There is no video file: the title's photo stands in for the picture,
+/* The player. Trailers that have a video file play for real. Films and episodes have no video
+   files yet, so for them the player is simulated: the title's photo stands in for the picture,
    while the timeline, subtitles, resume, quality and next-episode logic all behave for real. */
 
 const QUALITIES = () => [
@@ -70,11 +71,13 @@ function watchBlock(ti, trailer, ep, s, e) {
 
 function startPlayer(ti, { trailer, s, e, ep }) {
   const root = $('#player');
-  const dur = trailer ? 90 : (ep ? ep.mins : ti.mins) * 60;
+  let dur = trailer ? 90 : (ep ? ep.mins : ti.mins) * 60;
   const saved = store.progress[ti.id];
   let pos = !trailer && saved && !saved.done && saved.s === s && saved.e === e ? Math.min(saved.pos, dur - 5) : 0;
   let playing = false, ready = false, muted = false, nextDismissed = false, lastSave = 0, idleTimer;
   const nxt = !trailer ? nextEpisode(ti, s, e) : null;
+  /* The real video, when this is a trailer that has one. Set back to null if the file can't be played. */
+  let clip = trailer && ti.trailer ? document.createElement('video') : null;
 
   const scrub = $('#p-scrub'), time = $('#p-time'), clock = $('#p-clock'), subs = $('#p-subs'), center = $('#p-center'), playBtn = $('#p-play');
 
@@ -85,13 +88,15 @@ function startPlayer(ti, { trailer, s, e, ep }) {
     time.textContent = fmtTime(dur - pos);
     clock.textContent = `${fmtTime(pos)} / ${fmtTime(dur)}`;
     const line = SUBTITLES[Math.floor(pos / 7) % SUBTITLES.length];
-    const showing = store.subLang !== 'off' && pos % 7 < 5.2 && ready;
+    const showing = store.subLang !== 'off' && pos % 7 < 5.2 && ready && !clip; /* the sample lines are only for simulated playback */
     const text = showing ? line[store.subLang === 'si' ? 1 : 0] : '';
     const cur = subs.textContent;
     if (cur !== text) subs.innerHTML = text ? `<span>${esc(text)}</span>` : '';
   }
   function setPlaying(v) {
     playing = v;
+    if (clip && v) clip.play().catch(() => { if (playing) setPlaying(false); });
+    if (clip && !v) clip.pause();
     root.classList.toggle('playing', v);
     root.classList.toggle('paused', !v);
     playBtn.innerHTML = icon(v ? 'pause' : 'play');
@@ -111,7 +116,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => { if (playing && !$('#p-panel-slot').firstElementChild) root.classList.add('idle'); }, 3000);
   }
-  function seek(to) { pos = Math.max(0, Math.min(dur - 0.5, to)); nextDismissed = false; if (dur - pos > 15) $('#p-next-slot').innerHTML = ''; paint(); persist(true); }
+  function seek(to) { pos = Math.max(0, Math.min(dur - 0.5, to)); if (clip) clip.currentTime = pos; nextDismissed = false; if (dur - pos > 15) $('#p-next-slot').innerHTML = ''; paint(); persist(true); }
   function goNext() {
     store.progress[ti.id] = { s: nxt.s, e: nxt.e, pos: 0, dur: 60, ts: Date.now(), done: false };
     save();
@@ -145,6 +150,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
 
   const tick = setInterval(() => {
     if (!playing) return;
+    if (clip) { pos = clip.currentTime; paint(); return; } /* the video itself says when it has ended */
     pos += 0.25;
     if (pos >= dur) { pos = dur; paint(); clearInterval(tick); finish(); return; }
     if (dur - pos <= 15 && !trailer) renderNextPrompt();
@@ -179,7 +185,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   $('#p-back').onclick = () => seek(pos - 10);
   $('#p-fwd').onclick = () => seek(pos + 10);
   const muteBtn = $('#p-mute');
-  muteBtn.onclick = () => { muted = !muted; muteBtn.innerHTML = icon(muted ? 'mute' : 'volume'); };
+  muteBtn.onclick = () => { muted = !muted; if (clip) clip.muted = muted; muteBtn.innerHTML = icon(muted ? 'mute' : 'volume'); };
   scrub.addEventListener('input', () => { seek((Number(scrub.value) / 1000) * dur); });
   $('#p-settings').onclick = () => togglePanel('settings');
   const eps = $('#p-eps'); if (eps) eps.onclick = () => togglePanel('eps');
@@ -203,16 +209,42 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   root.addEventListener('mousemove', onMove);
   root.addEventListener('touchstart', onMove, { passive: true });
   window.addEventListener('keydown', onKey);
+  /* In the phone app, playback stops when the app is put away. */
+  const onHide = () => { if (document.hidden && playing && ON_DEVICE) setPlaying(false); };
+  document.addEventListener('visibilitychange', onHide);
 
-  /* A short load shows the preview image first, then starts, as real HLS start-up would. */
   center.innerHTML = '<div class="spinner" role="status" aria-label="Loading"></div>';
   paint();
-  const startTimer = setTimeout(() => { ready = true; setPlaying(true); paint(); }, 900);
+  const begin = () => { ready = true; setPlaying(true); paint(); };
+  let startTimer = null;
+  if (clip) {
+    const video = clip;
+    video.className = 'trailer-video on';
+    video.playsInline = true;
+    video.preload = 'auto';
+    /* Each handler checks clip because events can still arrive after the page has moved on. */
+    video.addEventListener('loadedmetadata', () => { if (clip && isFinite(video.duration)) { dur = video.duration; paint(); } });
+    video.addEventListener('canplay', () => {
+      if (!clip || ready) return;
+      const tag = $('.demo-tag', root); if (tag) tag.remove();
+      begin();
+    });
+    video.addEventListener('ended', () => { if (clip) { pos = dur; paint(); clearInterval(tick); finish(); } });
+    /* A file that can't be played falls back to the simulated player. */
+    video.addEventListener('error', () => { if (!clip) return; video.remove(); clip = null; if (!ready) begin(); });
+    $('.stage', root).appendChild(video);
+    video.src = ti.trailer;
+  } else {
+    /* A short load shows the preview image first, then starts, as real HLS start-up would. */
+    startTimer = setTimeout(begin, 900);
+  }
   root.focus();
 
   CLEAN.push(() => {
     clearInterval(tick); clearTimeout(idleTimer); clearTimeout(startTimer);
     window.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onHide);
+    if (clip) { const video = clip; clip = null; stopVideo(video); }
     if (ready && pos < dur) persist(true);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   });
