@@ -52,6 +52,19 @@ function js(expression, tap = false) {
     ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: tap } }));
   });
 }
+/** Sends one command to the page's debugger. */
+function cdp(method, params) {
+  return new Promise(ok => { const id = nextId++; waiting.set(id, ok); ws.send(JSON.stringify({ id, method, params })); });
+}
+/** A finger tap on the middle of an element. It goes through the page's own touch handling, so it lands on whatever is really on top. */
+async function finger(selector) {
+  const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  if (!at) { check(false, 'find ' + selector, 'not on the page'); return; }
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at[0], y: at[1] }] });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(900);
+}
+const backButton = async () => { adb('shell', 'input', 'keyevent', '4'); await sleep(900); };
 async function until(expression, label, ms = 15000) {
   const start = Date.now();
   while (Date.now() - start < ms) { if (await js(expression).catch(() => false)) return true; await sleep(200); }
@@ -92,6 +105,30 @@ await sleep(800); shot('3-home');
 await until(`!!document.querySelector('.hero video.on')`, 'the banner trailer starts by itself', 25000);
 check(await js(`(() => { const v = document.querySelector('.hero video'); return !!v && !v.paused && v.videoWidth > 0; })()`), 'the banner plays its trailer');
 shot('4-home-trailer');
+
+console.log('Bottom menu and Back button');
+await finger('.mobile-tabs a[href="#/browse/cinema"]');
+check(await js(`location.hash`) === '#/browse/cinema', 'a tap on the bottom menu opens that section', await js(`location.hash`));
+await js(`window.scrollTo(0, 300)`);
+await sleep(400);
+await js(`document.querySelectorAll('#app a.card')[4].setAttribute('data-test', 'pick')`);
+await finger('[data-test=pick]');
+const film = await js(`location.hash`);
+await backButton();
+const backAt = await js(`location.hash + ' ' + Math.round(scrollY / 10) * 10`);
+check(film.startsWith('#/title/') && backAt === '#/browse/cinema 300', 'Back from a film returns to the same place in the list', `${film} then ${backAt}`);
+await finger('[data-act=toggleTheme]');
+await sleep(900);
+check(await js(`getComputedStyle(document.body).backgroundColor`) === 'rgb(230, 239, 236)', 'the light theme is light');
+shot('4b-light');
+await finger('[data-act=toggleTheme]');
+await backButton();
+check(await js(`location.hash`) === '#/', 'Back on a section goes to the home page', await js(`location.hash`));
+await backButton();
+await sleep(1200);
+check(!adb('shell', 'dumpsys', 'activity', 'activities').split('\n').filter(l => /topResumedActivity|mResumedActivity/.test(l)).join(' ').includes(ID), 'Back on the home page leaves the app');
+await launch();
+check(await js(`(location.hash || '#/') === '#/' && !!store.user && !!document.querySelector('.hero')`), 'opening it again shows the home page, still signed in');
 
 console.log('Player');
 await js(`location.hash = '#/watch/maya-3d/trailer'`);
