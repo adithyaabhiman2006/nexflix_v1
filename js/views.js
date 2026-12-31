@@ -377,7 +377,7 @@ function posterCell(x, opts = {}) {
 }
 
 function titleUrl(id, tags = '') {
-  return `${location.origin}${location.pathname}#/title/${id}${tags}`;
+  return `${SHARE_BASE}#/title/${id}${tags}`;
 }
 ACTIONS.shareTitle = el => {
   const ti = getTitle(el.dataset.id);
@@ -457,7 +457,14 @@ FORMS.signup = async f => {
 FORMS.reset = async f => {
   formBusy(f, true);
   const email = f.email.value.trim();
-  try { await api('reset-request', { email }); } catch (e) { formBusy(f, false); formErr(f, authMessage(e)); return; }
+  let r;
+  try { r = await api('reset-request', { email }); } catch (e) { formBusy(f, false); formErr(f, authMessage(e)); return; }
+  /* In the phone app the account lives on the phone and no email exists, so the new-password page opens straight away. */
+  if (ON_DEVICE) {
+    if (r.token) go('#/new-password?token=' + r.token);
+    else { formBusy(f, false); formErr(f, L('No account on this phone uses that email.', 'මෙම දුරකථනයේ එම ඊමේල් සහිත ගිණුමක් නැත.')); }
+    return;
+  }
   checkEmailCard(L(`If an account exists for ${email}, a reset link is ready. This website runs on your own computer and sends no email: the link is shown in the black Nexflix server window, and saved in data/password-reset-links.txt.`,
     'ගිණුමක් තිබේ නම් යළි සැකසුම් සබැඳියක් සූදානම්. මෙම වෙබ් අඩවිය ඔබගේ පරිගණකයේ ක්‍රියා කරන නිසා ඊමේල් නොයවයි: සබැඳිය කළු Nexflix සේවාදායක කවුළුවේ පෙන්වයි.'));
 };

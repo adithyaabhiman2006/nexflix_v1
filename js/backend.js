@@ -1,19 +1,24 @@
-/* Talks to the local server (server/server.js): accounts, membership, payments, watch progress
-   and the admin's site settings. The server decides what each person may read or change. */
+/* Talks to the server (server/server.js): accounts, membership, payments, watch progress
+   and the admin's site settings. The server decides what each person may read or change.
+   Inside the phone app there is no server: the same requests go to js/ondevice.js instead. */
 
 const toMs = v => (v == null ? null : typeof v === 'number' ? v : new Date(v).getTime());
 
 /* Sends a request to the server. Problems come back as an Error with a .code. */
 async function api(path, body) {
-  const opts = { credentials: 'same-origin', headers: {} };
-  if (body !== undefined) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
-  const res = await fetch('/api/' + path, opts);
-  let data = null;
-  try { data = await res.json(); } catch (e) { /* no body */ }
-  if (!res.ok) {
+  let status, data = null;
+  if (ON_DEVICE) ({ status, data } = await deviceRequest(path, body));
+  else {
+    const opts = { credentials: 'same-origin', headers: {} };
+    if (body !== undefined) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    const res = await fetch('/api/' + path, opts);
+    try { data = await res.json(); } catch (e) { /* no body */ }
+    status = res.status;
+  }
+  if (status < 200 || status > 299) {
     const err = new Error((data && data.error) || 'Request failed');
-    err.code = (data && data.code) || 'http_' + res.status; err.status = res.status;
-    if (res.status === 401 && store.user) setTimeout(() => { clearAccount(); go('#/login'); });
+    err.code = (data && data.code) || 'http_' + status; err.status = status;
+    if (status === 401 && store.user) setTimeout(() => { clearAccount(); go('#/login'); });
     throw err;
   }
   return data;

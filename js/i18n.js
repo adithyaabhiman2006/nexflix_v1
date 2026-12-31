@@ -113,6 +113,7 @@ const STRINGS = {
   ftRatings: ['Age ratings and parental guidance', 'වයස් ශ්‍රේණිගත කිරීම්'],
   ftLegal: ['Company name and registered address to be confirmed.', 'සමාගමේ නම සහ ලිපිනය තහවුරු කෙරේ.'],
   ftSupport: ['Support: support@example.com, 9am to 9pm Sri Lanka time', 'සහාය: support@example.com, පෙ.ව. 9 සිට ප.ව. 9 දක්වා'],
+  ftDemoApp: ['Test version. Your account stays on this phone and works without internet. Card and Dialog payments are simulated. Film posters belong to their respective owners.', 'පරීක්ෂණ අනුවාදයකි. ඔබගේ ගිණුම මෙම දුරකථනයේ පමණක් පවතින අතර අන්තර්ජාලය නැතිව ක්‍රියා කරයි. කාඩ්පත් සහ ඩයලොග් ගෙවීම් අනුකරණය කර ඇත. චිත්‍රපට පෝස්ටර් ඒවායේ හිමිකරුවන් සතුය.'],
   ftDemo: ['Test version running on this computer. Card and Dialog payments are simulated. Film posters belong to their respective owners.', 'මෙම පරිගණකයේ ක්‍රියා කරන පරීක්ෂණ අනුවාදයකි. කාඩ්පත් සහ ඩයලොග් ගෙවීම් අනුකරණය කර ඇත. චිත්‍රපට පෝස්ටර් ඒවායේ හිමිකරුවන් සතුය.'],
   cookieMsg: ['We use cookies to keep you signed in and to measure playback.', 'ඔබව පුරනය කර තබා ගැනීමට කුකීස් භාවිත කරමු.'],
   cookieAccept: ['Accept', 'පිළිගන්න'],

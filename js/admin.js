@@ -402,7 +402,7 @@ function downloadCsv(name, head, rows) {
 const SOURCES = [['facebook', 'Facebook'], ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['whatsapp', 'WhatsApp']];
 function linkUrl(target, src, camp) {
   const tags = `?utm_source=${encodeURIComponent(src)}&utm_campaign=${encodeURIComponent(camp || 'campaign')}`;
-  return target === 'plans' ? `${location.origin}${location.pathname}#/plans${tags}` : titleUrl(target, tags);
+  return target === 'plans' ? `${SHARE_BASE}#/plans${tags}` : titleUrl(target, tags);
 }
 function adminLinks() {
   const live = allTitles().filter(x => x.status !== 'draft');

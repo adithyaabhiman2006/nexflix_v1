@@ -60,7 +60,7 @@ function payPanel() {
   const head = `<h2>${esc(L('How would you like to pay?', 'ඔබ ගෙවීමට කැමති කෙසේද?'))}</h2>${options}`;
   if (checkout.method === 'voucher') {
     return `${head}<form data-form="voucher" class="pay-form">
-      <label class="field"><span>${esc(L('Voucher code', 'වවුචර් කේතය'))}</span><input class="input" name="code" required placeholder="NXF-XXXX-XXXX-XXXX" autocomplete="off" style="text-transform:uppercase"><div class="field-hint">${esc(L('Each code works once and adds the time printed on it.', 'එක් කේතයක් එක් වරක් පමණි. එහි සඳහන් කාලය එකතු කරයි.'))}</div></label>
+      <label class="field"><span>${esc(L('Voucher code', 'වවුචර් කේතය'))}</span><input class="input" name="code" required placeholder="NXF-XXXX-XXXX-XXXX" autocomplete="off" style="text-transform:uppercase"><div class="field-hint">${esc(L('Each code works once and adds the time printed on it.', 'එක් කේතයක් එක් වරක් පමණි. එහි සඳහන් කාලය එකතු කරයි.'))}${voucherTestHint()}</div></label>
       <div class="form-err" role="alert"></div><button class="btn btn-primary btn-block btn-lg">${esc(t('redeem'))}</button></form>`;
   }
   if (checkout.method === 'dialog') {
@@ -101,6 +101,8 @@ ACTIONS.gwResult = el => {
 };
 
 /* Vouchers are checked by the database, which stores only a hash of each code. */
+/* The phone app has no reseller codes, so it shows its one test code (js/ondevice.js). */
+const voucherTestHint = () => (ON_DEVICE ? ' ' + esc(L(`Test code for this app: ${DEVICE_TEST_VOUCHER}`, `මෙම යෙදුමේ පරීක්ෂණ කේතය: ${DEVICE_TEST_VOUCHER}`)) : '');
 function voucherError(r) {
   if (r.error === 'too_many') return L('Too many attempts. Try again in an hour.', 'උත්සාහයන් වැඩියි. පැයකින් නැවත උත්සාහ කරන්න.');
   if (r.error === 'used') return L('This code has already been used.', 'මෙම කේතය දැනටමත් භාවිත කර ඇත.');
@@ -196,7 +198,7 @@ function viewAccount() {
     </div></section>`,
     voucher: () => `<section class="panel"><h2>${esc(t('redeem'))}</h2>
       ${store.country !== 'LK' ? `<p class="muted">${esc(L('Vouchers are for viewers in Sri Lanka.', 'වවුචර් ශ්‍රී ලංකාවේ නරඹන්නන් සඳහා.'))}</p>` : `<form data-form="voucherAcct" style="max-width:420px">
-        <label class="field"><span>${esc(L('Voucher code', 'වවුචර් කේතය'))}</span><input class="input" name="code" required placeholder="NXF-XXXX-XXXX-XXXX" autocomplete="off" style="text-transform:uppercase"><div class="field-hint">${esc(L('Each code works once and adds the time printed on it.', 'එක් කේතයක් එක් වරක් පමණි. එහි සඳහන් කාලය එකතු කරයි.'))}</div></label>
+        <label class="field"><span>${esc(L('Voucher code', 'වවුචර් කේතය'))}</span><input class="input" name="code" required placeholder="NXF-XXXX-XXXX-XXXX" autocomplete="off" style="text-transform:uppercase"><div class="field-hint">${esc(L('Each code works once and adds the time printed on it.', 'එක් කේතයක් එක් වරක් පමණි. එහි සඳහන් කාලය එකතු කරයි.'))}${voucherTestHint()}</div></label>
         <div class="form-err" role="alert"></div><button class="btn btn-primary">${esc(t('redeem'))}</button></form>`}</section>`,
     help: () => `<section class="panel"><h2>${esc(L('Help & policies', 'උදව් සහ ප්‍රතිපත්ති'))}</h2>
       <ul class="link-list">${[['help', 'ftHelp'], ['contact', 'ftContact'], ['terms', 'ftTerms'], ['privacy', 'ftPrivacy'], ['refunds', 'ftRefund'], ['cookies', 'ftCookies']].map(x => `<li><a href="#/info/${x[0]}">${esc(t(x[1]))}${icon('right')}</a></li>`).join('')}</ul></section>`,
@@ -244,7 +246,7 @@ ACTIONS.restart = async () => {
 ACTIONS.askVoucher = () => {
   if (store.country !== 'LK') { toast(L('Vouchers are for viewers in Sri Lanka', 'වවුචර් ශ්‍රී ලංකාවේ නරඹන්නන් සඳහා')); return; }
   openModal(`<div class="modal-pad"><h2>${esc(t('redeem'))}</h2><form data-form="voucherAcct">
-    <label class="field"><span>${esc(t('payVoucher'))}</span><input class="input" name="code" required autocomplete="off" style="text-transform:uppercase"><div class="field-hint">${esc(L('Each code works once and adds the time printed on it.', 'එක් කේතයක් එක් වරක් පමණි. එහි සඳහන් කාලය එකතු කරයි.'))}</div></label>
+    <label class="field"><span>${esc(t('payVoucher'))}</span><input class="input" name="code" required autocomplete="off" style="text-transform:uppercase"><div class="field-hint">${esc(L('Each code works once and adds the time printed on it.', 'එක් කේතයක් එක් වරක් පමණි. එහි සඳහන් කාලය එකතු කරයි.'))}${voucherTestHint()}</div></label>
     <div class="form-err" role="alert"></div><button class="btn btn-primary btn-block">${esc(t('redeem'))}</button></form></div>`, { size: 'sm', label: t('redeem') });
 };
 FORMS.voucherAcct = async f => {

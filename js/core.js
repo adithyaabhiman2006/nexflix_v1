@@ -397,7 +397,7 @@ function footerHTML() {
     </div>
     <div class="footer-links">${links.map(l => `<a href="#/info/${l[0]}">${esc(t(l[1]))}</a>`).join('')}</div>
     <div class="pay-marks" aria-label="Payment methods">${methods.map(m => `<span>${esc(t({ card: 'payCard', voucher: 'payVoucher', dialog: 'payDialog' }[m]))}</span>`).join('')}</div>
-    <p class="footer-small">© ${new Date().getFullYear()} Nexflix. ${esc(t('ftLegal'))}<br>${esc(t('ftSupport'))}<br>${esc(t('ftDemo'))}</p>
+    <p class="footer-small">© ${new Date().getFullYear()} Nexflix. ${esc(t('ftLegal'))}<br>${esc(t('ftSupport'))}<br>${esc(t(ON_DEVICE ? 'ftDemoApp' : 'ftDemo'))}</p>
   </div>`;
 }
 function renderCookie() {
