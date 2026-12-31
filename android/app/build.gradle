@@ -12,10 +12,8 @@ android {
         applicationId 'lk.nexflix.app'
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName '1.0.0'
-        // The website the app opens. Change this when the site gets its own address.
-        buildConfigField 'String', 'SITE_URL', '"https://nexflix-yla9.onrender.com/"'
+        versionCode 2
+        versionName '1.1.0'
     }
     buildFeatures { buildConfig true }
     signingConfigs {
@@ -30,17 +28,36 @@ android {
     }
     buildTypes {
         debug {
-            // Test version: opens a Nexflix server running on this computer (from the Android emulator).
+            // Test version: installs beside the real app, and a computer can inspect its pages.
             applicationIdSuffix '.debug'
-            buildConfigField 'String', 'SITE_URL', '"http://10.0.2.2:8099/"'
         }
         release {
             minifyEnabled false
             if (keyFile.exists()) signingConfig signingConfigs.release
         }
     }
+    // The website's files (see copySite below) are packed into the app as assets/site.
+    sourceSets { main { assets.srcDir layout.buildDirectory.dir('generated/site') } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+// Copies the website from the folder above into the app before every build, so the app always holds
+// the current site. Left out: the large original trailer files and artwork the site doesn't use.
+// Trailers come from android/trailers, the smaller phone-sized copies made by android/shrink-trailers.sh;
+// without them the full-size trailers are used and the app is about 60 MB bigger.
+def site = rootProject.file('..')
+def smallTrailers = rootProject.file('trailers')
+def hasSmallTrailers = smallTrailers.isDirectory() && smallTrailers.list().any { it.endsWith('.mp4') }
+def copySite = tasks.register('copySite', Sync) {
+    from(site) {
+        include 'index.html', 'css/**', 'js/**', 'assets/**'
+        exclude 'assets/videos_trailer for banner _preview/**', 'assets/content/**', 'assets/film/**', '**/.DS_Store'
+        if (hasSmallTrailers) exclude 'assets/trailers/**'
+    }
+    if (hasSmallTrailers) from(smallTrailers) { include '*.mp4'; into 'assets/trailers' }
+    into layout.buildDirectory.dir('generated/site/site')
+}
+tasks.named('preBuild') { dependsOn copySite }

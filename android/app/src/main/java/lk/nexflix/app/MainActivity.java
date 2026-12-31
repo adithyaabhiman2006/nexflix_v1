@@ -15,7 +15,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -28,13 +27,15 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
-/** Shows the Nexflix website as a full-screen app. */
+/**
+ * Shows Nexflix as a full-screen app. The website's own files are packed inside the app (see SiteFiles),
+ * so it opens at once and needs no internet.
+ */
 public class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
-    private static final Uri SITE = Uri.parse(BuildConfig.SITE_URL);
+    private static final Uri SITE = Uri.parse(SiteFiles.START);
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable showWaking = () -> message(R.string.waking);
     private FrameLayout root, webHolder;
     private View cover, spinner, retry, fullscreenView;
     private TextView message;
@@ -54,6 +55,8 @@ public class MainActivity extends Activity {
         retry = findViewById(R.id.retry);
         message = findViewById(R.id.message);
         retry.setOnClickListener(v -> load(web.getUrl()));
+        // The test version lets a computer inspect the page. The version given to people does not.
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         root.setOnApplyWindowInsetsListener((v, insets) -> { applyInsets(insets); return consumed(insets); });
         createWebView();
         if (state == null || web.restoreState(state) == null) load(null);
@@ -83,20 +86,17 @@ public class MainActivity extends Activity {
         spinner.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
         message(R.string.starting);
-        handler.removeCallbacks(showWaking);
-        handler.postDelayed(showWaking, 6000);
-        web.loadUrl(url != null && isOurs(Uri.parse(url)) ? url : BuildConfig.SITE_URL);
+        web.loadUrl(url != null && isOurs(Uri.parse(url)) ? url : SiteFiles.START);
     }
 
     private void message(int text) { message.setText(text); }
 
-    private void showOffline() {
+    private void showProblem() {
         loadFailed = true;
-        handler.removeCallbacks(showWaking);
         cover.setVisibility(View.VISIBLE);
         spinner.setVisibility(View.GONE);
         retry.setVisibility(View.VISIBLE);
-        message(R.string.offline);
+        message(R.string.problem);
     }
 
     private static boolean isOurs(Uri u) {
@@ -104,6 +104,15 @@ public class MainActivity extends Activity {
     }
 
     private class Pages extends WebViewClient {
+        /** Every file the page asks for comes from inside the app. Nothing is fetched from the internet. */
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+            Uri u = r.getUrl();
+            if (isOurs(u)) return SiteFiles.open(getAssets(), u.getPath(), r.getRequestHeaders().get("Range"));
+            String scheme = u.getScheme();
+            return "https".equals(scheme) || "http".equals(scheme) ? SiteFiles.notFound() : null;
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
             Uri u = r.getUrl();
@@ -119,18 +128,17 @@ public class MainActivity extends Activity {
         @Override
         public void onPageCommitVisible(WebView v, String url) {
             if (loadFailed) return;
-            handler.removeCallbacks(showWaking);
             cover.setVisibility(View.GONE);
         }
 
         @Override
         public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-            if (r.isForMainFrame()) showOffline();
+            if (r.isForMainFrame()) showProblem();
         }
 
         @Override
         public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse res) {
-            if (r.isForMainFrame() && res.getStatusCode() >= 500) showOffline();
+            if (r.isForMainFrame() && res.getStatusCode() >= 400) showProblem();
         }
 
         @Override
@@ -238,7 +246,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         web.onPause();
-        CookieManager.getInstance().flush();
         super.onPause();
     }
 

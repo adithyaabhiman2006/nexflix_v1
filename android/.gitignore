@@ -6,3 +6,5 @@ keystore.properties
 *.jks
 *.apk
 *.aab
+# Phone-sized trailer copies, made by shrink-trailers.sh
+trailers/
