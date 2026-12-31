@@ -72,6 +72,7 @@ model User {
   subscriptions Subscription[]
   checkouts     Checkout[]
   payments      Payment[]
+  reminders     Reminder[]
 
   @@map("users")
 }
@@ -310,4 +311,17 @@ model Payment {
 
   @@index([userId, createdAt])
   @@map("payments")
+}
+
+/// "Remind me" on a title that isn't out yet (canvas 07-26).
+model Reminder {
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The title's address name, e.g. "neera". Becomes a link to the title when titles are in the database.
+  titleId   String   @map("title_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([userId, titleId])
+  @@index([titleId])
+  @@map("reminders")
 }
