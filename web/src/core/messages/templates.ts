@@ -1,4 +1,5 @@
 import { BRAND } from '@/config/brand';
+import { longDate } from '@/i18n/format';
 
 /* Emails and texts from canvas 10-42, in the member's language. Sinhala needs a native-speaker check. */
 
@@ -61,9 +62,6 @@ export function codeSms(lang: Lang, code: string, minutes: number, purpose: Code
   }
   return `${BRAND.name} code: ${code}. Valid ${minutes} minutes. Never share it.`;
 }
-
-const longDate = (lang: Lang, d: Date) =>
-  new Intl.DateTimeFormat(lang === 'si' ? 'si-LK' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Colombo' }).format(d);
 
 /** Receipt after a trial starts or a payment is confirmed (canvas 09-36: "We'll email a receipt"). */
 export function receiptEmail(lang: Lang, o: {

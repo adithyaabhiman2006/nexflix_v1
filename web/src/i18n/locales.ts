@@ -15,5 +15,3 @@ export function switchLocalePath(pathname: string, to: Locale): string {
 
 /** Prefixes an app path with the language: href('si', '/plans') -> /si/plans. */
 export const href = (lang: Locale, path = '/') => (path === '/' ? `/${lang}` : `/${lang}${path}`);
-
-export const intlLocale = (lang: Locale) => (lang === 'si' ? 'si-LK' : 'en-GB');
