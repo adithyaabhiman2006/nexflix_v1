@@ -149,18 +149,16 @@ check(!!wayBack, 'the Dialog code screen has a way back to the other ways to pay
 if (wayBack) await tapMid('#pay-panel [data-act=payRestart]');
 else await page.evaluate(() => { checkout = { method: 'dialog', stage: 'choose' }; repaintPay(); });
 check((await page.$$('.pay-opt')).length === 3, 'and it brings the three ways to pay back');
-// Card: a declined card says so, and the customer can try again.
+// Card: the app takes no card. It says so in plain words and has one button to go on. The tester's
+// choices (approved, pending, declined) stay on the website only.
 await tapMid('.pay-opt[data-m=card]');
 await submit('cardStart');
-await page.waitForSelector('[data-act=gwResult][data-r=failed]');
-await tapMid('[data-act=gwResult][data-r=failed]');
-check(/haven't been charged/.test(await text('#pay-panel')), 'a declined card says nothing was charged', await text('#pay-panel'));
-await tapMid('#pay-panel [data-act=payRestart]');
-await submit('cardStart');
 await page.waitForSelector('[data-act=gwResult][data-r=ok]');
+const cardStep = await page.$eval('#pay-panel', p => ({ words: p.textContent.trim().replace(/\s+/g, ' '), buttons: p.querySelectorAll('button').length }));
+check(cardStep.buttons === 1 && /no money is taken/i.test(cardStep.words) && !/simulator|demo|Declined|pending/i.test(cardStep.words), 'the card step says no money is taken and has one button', JSON.stringify(cardStep));
 await page.click('[data-act=gwResult][data-r=ok]');
 await at('#/');
-check(await page.evaluate(() => store.sub.status === 'trial' && hasAccess() && store.payments.length === 2 && store.payments[0].status === 'trial' && store.payments[0].amount === 0 && store.payments[1].status === 'failed'), 'the 7-day trial starts and nothing is charged', await page.evaluate(() => JSON.stringify(store.payments)));
+check(await page.evaluate(() => store.sub.status === 'trial' && hasAccess() && store.payments.length === 1 && store.payments[0].status === 'trial' && store.payments[0].amount === 0), 'the 7-day trial starts and nothing is charged', await page.evaluate(() => JSON.stringify(store.payments)));
 check((await call('membership/start', { method: 'card' })).error === 'already', 'a second start is refused');
 await page.waitForSelector('.hero');
 await shot('3-home');
@@ -238,7 +236,7 @@ check((await call('profile', { country: 'constructor' })).failed === 'bad_countr
 await page.evaluate(() => refreshAccount());
 await open('#/account');
 await page.waitForSelector('.panel');
-check(await page.evaluate(() => store.payments.length === 4 && store.payments[0].status === 'failed' && store.country === 'GB'), 'payments and the country are kept', await page.evaluate(() => JSON.stringify(store.payments)));
+check(await page.evaluate(() => store.payments.length === 3 && store.payments[0].status === 'failed' && store.country === 'GB'), 'payments and the country are kept', await page.evaluate(() => JSON.stringify(store.payments)));
 await shot('5-account');
 check((await call('admin/users')).status === 403 && (await call('settings', {})).status === 403, 'the admin panel is closed in the app');
 
@@ -427,6 +425,173 @@ await page.evaluate(() => ACTIONS.toggleTheme());
 await sleep(700);
 await touch('[data-act=bgReset]');
 check((await readable()).bg === normal.bg && await page.evaluate(() => store.bgLevel) === 50, 'Reset brings the usual background back', (await readable()).bg);
+console.log('Second customer check: a new account on a small phone');
+const phone = (width, height) => page.setViewport({ width, height, isMobile: true, hasTouch: true });
+const tapIf = async sel => { if (!(await page.$(sel))) return false; await tapMid(sel); return true; };
+const redraw = async () => { await page.evaluate(() => route(true)); await sleep(350); };
+const reopen = async () => { await page.reload({ waitUntil: 'networkidle0' }); await page.waitForFunction(() => !document.getElementById('nx-loader') && document.querySelector('#app').firstElementChild); await sleep(300); };
+await page.evaluate(async () => { await ACTIONS.signOut(); Object.assign(store, { lang: 'en', theme: 'dark', bgLevel: 50, country: 'LK', subLang: 'si' }); save(); applyPrefs(); });
+await sleep(500);
+const email2 = `second-${Date.now()}@example.com`;
+await call('signup', { name: 'Second Viewer', email: email2, password: 'rain over the hills', country: 'LK' });
+await call('membership/start', { method: 'card' });
+await page.evaluate(async () => { await refreshAccount(); renderChrome(true); });
+await phone(360, 640);
+await open('#/account?tab=screens');
+check(!(await page.$('[data-act=simStream]')), 'the app does not show the test-only "start a stream" button');
+await open('#/account?tab=payments');
+const payFit = await page.evaluate(() => {
+  const leaves = [...document.querySelectorAll('.acct-main > .panel *')].filter(e => !e.children.length && e.textContent.trim() && e.getBoundingClientRect().width > 0);
+  return { off: leaves.filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.textContent.trim()), reference: leaves.some(e => e.textContent.trim() === store.payments[0].ref), sideways: !!document.querySelector('.acct-main .table-wrap') && document.querySelector('.acct-main .table-wrap').scrollWidth > document.querySelector('.acct-main .table-wrap').clientWidth + 1 };
+});
+check(payFit.reference && payFit.off.length === 0 && !payFit.sideways, 'on a phone every part of a payment is on the screen, with its reference', JSON.stringify(payFit));
+await shot('10-payments-phone');
+
+// The player on a small phone, upright and sideways.
+const subsGap = async () => {
+  await page.waitForFunction(() => document.querySelector('#p-subs span'), { timeout: 9000 }).catch(() => {});
+  if (!(await page.$('#player'))) return null;
+  await page.evaluate(() => document.querySelector('#player').dispatchEvent(new Event('touchstart')));
+  await sleep(350);
+  return page.evaluate(() => { const s = document.querySelector('#p-subs span'); return s ? Math.round(document.querySelector('.p-scrub').getBoundingClientRect().top - s.getBoundingClientRect().bottom) : null; });
+};
+await open('#/watch/wes/1/1');
+await page.waitForSelector('#p-settings');
+const buttons = await page.$$eval('.p-ctrls .p-btn', bs => bs.map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), r.left >= 0 && r.right <= innerWidth]; }));
+check(buttons.length === 8 && buttons.every(b => b[0] >= 38 && b[1] >= 40 && b[2]), 'on a small phone every player button is wide enough for a thumb', JSON.stringify(buttons));
+check(await page.$eval('#p-clock', c => { const r = c.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; }), 'and the clock is still on the screen');
+const upright = await subsGap();
+check(upright !== null && upright >= 0, 'subtitles stay above the seek bar', String(upright));
+await shot('11-player-phone');
+await touch('#p-settings');
+const menuOpen = !!(await page.$('#p-panel-slot .p-panel')), backAnswer = await backKey();
+check(menuOpen && backAnswer === 'stay' && /^#\/watch\//.test(await hashNow()) && !(await page.$('#p-panel-slot .p-panel')), 'Back closes the player menu and the video stays', `${menuOpen} ${backAnswer} ${await hashNow()}`);
+if (!(await page.$('#player'))) await open('#/watch/wes/1/1');
+await phone(800, 360);
+await sleep(300);
+const sideways = await subsGap();
+check(sideways !== null && sideways >= 0, 'with the phone held sideways too', String(sideways));
+await shot('12-player-sideways');
+await phone(360, 640);
+
+// Top 10: each big number shows beside its poster.
+await open('#/new');
+const ranks = await page.$$eval('.rank-card', cs => cs.slice(0, 3).map(c => { const n = c.querySelector('.rank-num').getBoundingClientRect(), p = c.querySelector('.rank-poster').getBoundingClientRect(); return Math.round(((n.right - p.left) / n.width) * 100); }));
+check(ranks.length === 3 && ranks[0] <= 5 && ranks.every(h => h <= 25), 'the Top 10 numbers are not hidden behind their posters (number 1 least of all)', `hidden % of each: ${ranks.join(', ')}`);
+check((await text('.page-title')) === 'New & popular', 'the page is called New & popular, as it lists nothing that is coming', await text('.page-title'));
+await shot('13-top10');
+
+// Large text on the phone (Android makes the app's words bigger too): the bottom menu still fits its words.
+const cutTabs = () => page.evaluate(() => {
+  const tabs = [...document.querySelectorAll('.mobile-tabs a')];
+  const size = parseFloat(getComputedStyle(tabs[0]).fontSize);
+  tabs.forEach(a => { a.style.fontSize = size * 1.3 + 'px'; });
+  const cut = tabs.filter(a => a.scrollWidth > a.clientWidth + 1).map(a => a.textContent.trim());
+  const wide = document.querySelector('.mobile-tabs').scrollWidth > innerWidth + 1;
+  tabs.forEach(a => { a.style.fontSize = ''; });
+  return cut.concat(wide ? ['the menu is wider than the screen'] : []);
+});
+const cutEn = await cutTabs();
+await page.evaluate(() => { store.progress.wes = { s: 1, e: 1, pos: 100, dur: 1860, ts: Date.now(), done: false }; ACTIONS.toggleLang(); });
+await open('#/');
+await sleep(300);
+const cutSi = await cutTabs();
+check(cutEn.length === 0 && cutSi.length === 0, 'with large text the bottom menu still shows every word', JSON.stringify([cutEn, cutSi]));
+const leftTag = await page.$eval('.card.has-progress .card-tag', el => { const r = el.getBoundingClientRect(), c = el.closest('.card').getBoundingClientRect(); return { h: Math.round(r.height), inside: r.right <= c.right - 2, words: el.textContent }; }).catch(() => null);
+check(leftTag && leftTag.h <= 24 && leftTag.inside, 'in Sinhala the "time left" label is one short line on the poster', JSON.stringify(leftTag));
+const bigTag = await page.$eval('.card.has-progress .card-tag', el => {
+  el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 1.3 + 'px';
+  const r = el.getBoundingClientRect(), c = el.closest('.card').getBoundingClientRect();
+  const out = { cut: [el, ...el.querySelectorAll('*')].some(x => x.scrollWidth > x.clientWidth + 1), inside: r.right <= c.right - 2 && r.left >= c.left, words: el.textContent };
+  el.style.fontSize = '';
+  return out;
+}).catch(() => null);
+check(bigTag && !bigTag.cut && bigTag.inside && /29|30|31/.test(bigTag.words), 'with large text that label keeps all its words (it may take two lines)', JSON.stringify(bigTag));
+await shot('14-home-si-phone');
+await page.evaluate(() => { delete store.progress.wes; ACTIONS.toggleLang(); });
+
+console.log('Search, My List, name and password');
+const found = q => page.evaluate(q => searchTitles(q).map(x => x.id), q);
+check((await found('thriller')).includes('maya-3d') && (await found('ත්‍රාසජනක')).includes('maya-3d'), 'search finds films by type, in English or Sinhala', JSON.stringify(await found('thriller')));
+check((await found('hemal')).includes('the-wife') && (await found('Donald Jayantha')).includes('pravegaya'), 'by an actor or a director', JSON.stringify(await found('hemal')));
+check((await found('gangster')).includes('the-wife') && (await found('2016')).includes('maya-3d'), 'by a word in the description, or the year', JSON.stringify([await found('gangster'), await found('2016')]));
+check((await found('maya'))[0] === 'maya-3d' && (await found('wes'))[0] === 'wes' && (await found('zzzz')).length === 0, 'a name still comes first, and nonsense finds nothing', JSON.stringify([await found('maya'), await found('wes'), await found('zzzz')]));
+await open('#/search?q=thriller');
+check(!!(await page.$('.top-result')), 'the search page shows them');
+
+await open('#/title/maya-3d');
+const hasListBtn = await tapIf('[data-act=toggleList]');
+await sleep(300);
+check(hasListBtn && await page.evaluate(() => !!store.list['maya-3d'] && document.querySelector('[data-act=toggleList]').getAttribute('aria-pressed') === 'true'), 'a film page has a My List button, and a tap saves the film');
+await open('#/');
+check(!!(await page.$('#row-list [data-card="maya-3d"]')), 'the home page then has a My List row with it');
+await shot('15-my-list');
+await reopen();
+check(await page.evaluate(() => !!(store.list && store.list['maya-3d'])) && !!(await page.$('#row-list [data-card="maya-3d"]')), 'My List is kept when the app is closed and opened');
+await open('#/title/maya-3d');
+await tapIf('[data-act=toggleList]');
+await sleep(300);
+await open('#/');
+check(await page.evaluate(() => store.list && !store.list['maya-3d']) && !(await page.$('#row-list')), 'a second tap takes the film off the list');
+check((await call('mylist', { title_id: 'No Such Film!', on: true })).failed === 'bad_title', 'a made-up film name is refused');
+
+await open('#/account');
+const hasNameBtn = await tapIf('[data-act=editName]');
+check(hasNameBtn && await page.$eval('form[data-form=profileName] input[name=name]', i => i.value).catch(() => '') === 'Second Viewer', 'the account page can change the name, starting from the name now');
+if (hasNameBtn) {
+  await page.$eval('form[data-form=profileName] input[name=name]', i => { i.value = ''; });
+  await submit('profileName');
+  check(/name/i.test(await formSays('profileName')), 'an empty name is explained', await formSays('profileName'));
+  await page.type('form[data-form=profileName] input[name=name]', 'Nimal Perera');
+  await submit('profileName');
+  await sleep(500);
+}
+check(await page.evaluate(() => store.user.name === 'Nimal Perera' && !document.querySelector('.modal') && document.querySelector('.kv').textContent.includes('Nimal Perera') && document.querySelector('.avatar').textContent === 'N'), 'the new name is saved and shown');
+const hasPassBtn = await tapIf('[data-act=editPassword]');
+check(hasPassBtn && !!(await page.$('form[data-form=changePassword] input[name=current]')), 'the account page can change the password');
+if (hasPassBtn) {
+  await page.type('form[data-form=changePassword] input[name=current]', 'not my password');
+  await page.type('form[data-form=changePassword] input[name=password]', 'a second long password');
+  await submit('changePassword');
+  await page.waitForFunction(() => document.querySelector('form[data-form=changePassword] .form-err').textContent, { timeout: 5000 }).catch(() => {});
+  check(/current password/i.test(await formSays('changePassword')), 'a wrong current password is refused, in plain words', await formSays('changePassword'));
+  await page.$eval('form[data-form=changePassword] input[name=current]', i => { i.value = ''; });
+  await page.type('form[data-form=changePassword] input[name=current]', 'rain over the hills');
+  await submit('changePassword');
+  await page.waitForFunction(() => !document.querySelector('.modal'), { timeout: 5000 }).catch(() => {});
+}
+check(await page.evaluate(() => !document.querySelector('.modal') && !!store.user), 'the right one is accepted, and the person stays signed in');
+await reopen();
+check(await page.evaluate(() => store.user && store.user.name === 'Nimal Perera'), 'the name is kept when the app is closed and opened');
+await call('logout', {});
+check((await call('login', { email: email2, password: 'rain over the hills' })).failed === 'bad_login', 'the old password no longer works');
+check(!!(await call('login', { email: email2, password: 'a second long password' })).user, 'and the new one does');
+await page.evaluate(async () => { await refreshAccount(); renderChrome(true); });
+
+console.log('A week later: the free trial has ended');
+await page.evaluate(async () => {
+  const d = JSON.parse(localStorage.getItem('nexflix.device.v1'));
+  d.subs[store.user.id].period_end = Date.now() - 3600000;
+  localStorage.setItem('nexflix.device.v1', JSON.stringify(d));
+  await refreshAccount();
+});
+await open('#/account');
+await redraw();
+const endedLine = await text('.acct-summary p');
+check(/^Ended on \d/.test(endedLine) && !/on on/.test(endedLine), 'the account page says when it ended, in good English', endedLine);
+await open('#/');
+await redraw();
+const endedBar = await text('.notice-bar span');
+check(/ended/i.test(endedBar) && !/free trial/i.test(endedBar), 'the home page does not offer the free trial a second time', endedBar);
+await shot('16-trial-ended');
+await page.evaluate(() => ACTIONS.signOut());
+await sleep(600);
+check((await call('mylist', { title_id: 'maya-3d', on: true })).failed === 'signed_out', 'nobody signed out can change a list');
+await open('#/welcome');
+const faqWords = await text('.faq');
+check(faqWords.length > 100 && !/footer/i.test(faqWords), 'the welcome page does not point to a country switch the app does not have', faqWords.slice(-160));
+await phone(412, 915);
+
 check(outside.length === 0, 'nothing was asked from the internet', outside.join(', '));
 check(errors.length === 0, 'no errors on the page', errors.join('\n'));
 

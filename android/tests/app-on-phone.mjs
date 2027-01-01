@@ -120,7 +120,8 @@ await js(`(() => { const f = document.querySelector('form[data-form=signup]'); f
 await until(`location.hash === '#/plans'`, 'sign-up leads to the plans');
 shot('2-plans');
 await js(`document.querySelector('form[data-form=cardStart]').requestSubmit()`);
-await until(`!!document.querySelector('[data-act=gwResult][data-r=ok]')`, 'payment simulator');
+await until(`!!document.querySelector('[data-act=gwResult][data-r=ok]')`, 'the card step');
+check(await js(`(() => { const p = document.querySelector('#pay-panel'); return p.querySelectorAll('button').length === 1 && /No money is taken/.test(p.textContent) && !/simulator|Declined/i.test(p.textContent); })()`), 'the card step says no money is taken and has one button', await js(`document.querySelector('#pay-panel').textContent`));
 await js(`document.querySelector('[data-act=gwResult][data-r=ok]').click()`);
 await until(`location.hash === '#/' && store.sub.status === 'trial'`, 'trial starts');
 check(await js(`hasAccess() && store.payments.length === 1`), 'signed up and on the free trial');
@@ -173,6 +174,15 @@ await finger('[data-act=bgReset]');
 check(topOfScreen() === usual && await js(`store.bgLevel`) === 50, 'Reset brings the usual background back', topOfScreen());
 await backButton();
 
+console.log('My List');
+await js(`location.hash = '#/title/wes'`);
+await until(`!!document.querySelector('[data-act=toggleList]')`, 'a film page has a My List button');
+await js(`document.querySelector('[data-act=toggleList]').scrollIntoView({ block: 'center' })`);
+await sleep(500);
+await finger('[data-act=toggleList]');
+check(await js(`!!store.list.wes && document.querySelector('[data-act=toggleList]').getAttribute('aria-pressed') === 'true'`), 'a tap on My List saves the film');
+shot('4d-my-list-button');
+
 console.log('Player');
 await js(`location.hash = '#/watch/maya-3d/trailer'`);
 await until(`(() => { const v = document.querySelector('#player video'); return !!v && !v.paused && v.currentTime > 1; })()`, 'trailer plays', 25000);
@@ -196,8 +206,18 @@ await until(`innerWidth < innerHeight && !document.fullscreenElement && location
 adb('shell', 'input', 'keyevent', '4');
 await until(`!location.hash.startsWith('#/watch') && !document.querySelector('video[src*="maya"]#player')`, 'Back again leaves the player');
 check(await js(`!document.querySelector('#player')`), 'the Back button works as on other apps');
+// An episode has the most buttons (eight): each must be wide enough for a thumb, and Back closes a menu before the video.
+await js(`location.hash = '#/watch/wes/1/1'`);
+await until(`!!document.querySelector('#player.playing') && !!document.querySelector('#p-eps')`, 'episode player');
+const widths = await js(`JSON.stringify([...document.querySelectorAll('.p-ctrls .p-btn')].map(b => Math.round(b.getBoundingClientRect().width)))`);
+check(JSON.parse(widths).length === 8 && JSON.parse(widths).every(w => w >= 38), 'the eight player buttons are wide enough for a thumb', widths);
+await finger('#p-settings');
+const menuWasOpen = await js(`!!document.querySelector('#p-panel-slot .p-panel')`);
+shot('6b-player-menu');
+await backButton();
+check(menuWasOpen && await js(`location.hash.startsWith('#/watch/wes') && !document.querySelector('#p-panel-slot .p-panel')`), 'Back closes the player menu and the video stays', `${menuWasOpen} ${await js('location.hash')}`);
 await js(`location.hash = '#/watch/ayu/1/1'`);
-await until(`!!document.querySelector('#player.playing')`, 'film player');
+await until(`!!document.querySelector('#player.playing') && !document.querySelector('#p-eps')`, 'film player');
 await sleep(1500);
 check(await js(`!!document.querySelector('.demo-tag') && !document.querySelector('#player video')`), 'a film with no video file uses the simulated player');
 adb('shell', 'input', 'keyevent', '3'); // Home button: the app goes to the background
@@ -212,6 +232,7 @@ try {
   await launch();
   check(await js(`!!store.user && store.user.email === '${email}' && hasAccess()`), 'still signed in, with no internet');
   check(await js(`continueList().some(x => x.ti.id === 'ayu')`), 'where you stopped watching is remembered');
+  check(await js(`!!document.querySelector('#row-list [data-card=wes]')`), 'My List is still on the home page');
   await js(`ACTIONS.toggleLang(); location.hash = '#/account'`);
   await until(`!!document.querySelector('.panel')`, 'account page');
   check(await js(`document.documentElement.lang === 'si' && document.documentElement.scrollWidth <= innerWidth`), 'the account page opens in Sinhala and fits');
@@ -223,6 +244,24 @@ try {
   await js(`ACTIONS.toggleLang()`);
 } finally {
   adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable');
+}
+
+console.log('The phone set to large text');
+adb('shell', 'am', 'force-stop', ID);
+adb('shell', 'settings', 'put', 'system', 'font_scale', '1.3');
+try {
+  await launch();
+  const tabs = await js(`JSON.stringify({ size: parseFloat(getComputedStyle(document.querySelector('.mobile-tabs a')).fontSize), cut: [...document.querySelectorAll('.mobile-tabs a')].filter(a => a.scrollWidth > a.clientWidth + 1).map(a => a.textContent.trim()), wide: document.documentElement.scrollWidth > innerWidth })`);
+  check(JSON.parse(tabs).size > 13 && JSON.parse(tabs).cut.length === 0 && !JSON.parse(tabs).wide, 'the bottom menu shows every word in large text', tabs);
+  await sleep(500); shot('9-large-text-home');
+  await js(`location.hash = '#/account?tab=payments'`);
+  await until(`!!document.querySelector('.pay-table')`, 'payment history');
+  const pay = await js(`JSON.stringify({ off: [...document.querySelectorAll('.pay-table td')].filter(c => c.getBoundingClientRect().right > innerWidth + 1).length, reference: document.querySelector('.pay-table').textContent.includes(store.payments[0].ref), wide: document.documentElement.scrollWidth > innerWidth })`);
+  check(JSON.parse(pay).off === 0 && JSON.parse(pay).reference && !JSON.parse(pay).wide, 'every part of a payment is on the screen, with its reference', pay);
+  await js(`document.querySelector('.pay-table').scrollIntoView({ block: 'center' })`);
+  await sleep(500); shot('9b-large-text-payments');
+} finally {
+  adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0');
 }
 
 // Android writes "FATAL EXCEPTION" with the app's name when an app crashes.
