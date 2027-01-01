@@ -11,7 +11,7 @@ function viewWelcome() {
     [L('How much does it cost?', 'මිල කීයද?'), L(`In ${COUNTRIES[store.country].name} it's ${priceNow()} a month after a 7-day free trial. Prices are set per country.`, `${COUNTRIES[store.country].siName} තුළ දින 7ක නොමිලේ අත්හදා බැලීමෙන් පසු මසකට ${priceNow()}.`)],
     [L('How can I pay?', 'ගෙවන්නේ කෙසේද?'), L('By debit or credit card everywhere. In Sri Lanka you can also use voucher codes or Dialog billing.', 'සෑම තැනම කාඩ්පතකින්. ශ්‍රී ලංකාවේ වවුචර් හෝ ඩයලොග් බිල්පතෙන් ද ගෙවිය හැක.')],
     [L('Can I cancel?', 'අවලංගු කළ හැකිද?'), L('Yes, any time from your account page. You keep access until the end of the period you paid for.', 'ඔව්, ගිණුම් පිටුවෙන් ඕනෑම විටෙක. ගෙවූ කාලය අවසන් වන තුරු නැරඹිය හැක.')],
-    [L('Is everything available in my country?', 'මගේ රටේ සියල්ල තිබේද?'), L('Each title is licensed country by country, so the catalogue changes with where you are watching from. Try switching country in the footer.', 'සෑම මාතෘකාවක්ම රට අනුව බලපත්‍ර ලබා ඇති නිසා නාමාවලිය රට අනුව වෙනස් වේ.')],
+    [L('Is everything available in my country?', 'මගේ රටේ සියල්ල තිබේද?'), L(`Each title is licensed country by country, so the catalogue changes with where you are watching from.${ON_DEVICE ? '' : ' Try switching country in the footer.'}`, 'සෑම මාතෘකාවක්ම රට අනුව බලපත්‍ර ලබා ඇති නිසා නාමාවලිය රට අනුව වෙනස් වේ.')],
   ];
   app().innerHTML = `
     <section class="landing-hero">
@@ -163,11 +163,13 @@ function viewHome() {
   if (!banner.length) banner = visibleTitles().filter(x => x.wide).slice(0, 3);
   if (!banner.length) { app().innerHTML = `<div class="page"><div class="empty"><h2>${esc(L('Nothing here yet', 'තවම කිසිවක් නැත'))}</h2></div></div>`; return; }
   const cont = continueList();
-  const notice = !hasAccess() ? `<div class="notice-bar"><span>${esc(t('trialBar'))}</span><a class="btn btn-primary btn-sm" href="#/plans">${esc(store.sub.trialUsed ? t('subscribeNow') : t('startTrial'))}</a></div>` : '';
+  const notice = !hasAccess() ? `<div class="notice-bar"><span>${esc(store.sub.trialUsed ? L('Your membership has ended. Choose a plan to keep watching. Trailers are always free.', 'ඔබගේ සාමාජිකත්වය අවසන් වී ඇත. දිගටම නැරඹීමට සැලසුමක් තෝරන්න. පෙරදැක්ම් සැමවිටම නොමිලේ.') : t('trialBar'))}</span><a class="btn btn-primary btn-sm" href="#/plans">${esc(store.sub.trialUsed ? t('subscribeNow') : t('startTrial'))}</a></div>` : '';
   const trailers = visibleTitles().filter(x => x.trailer);
+  const saved = myListTitles();
   app().innerHTML = `${heroSlides(shuffled(banner))}
     <div class="rows">${notice}
       ${cont.length ? rowHTML(t('rowContinue'), cont.map(x => cardHTML(x.ti, { progress: x.p })).join('')) : ''}
+      ${saved.length ? rowHTML(L('My List', 'මගේ ලැයිස්තුව'), saved.map(x => cardHTML(x, isUpcoming(x) ? { tag: fmtDate(x.releaseAt, { day: 'numeric', month: 'short' }), tagClass: 'soon' } : {})).join(''), 'row-list') : ''}
       ${trailers.length ? rowHTML(t('rowTrailers'), trailers.map(x => cardHTML(x)).join('')) : ''}
       ${store.admin.rows.map(homeRow).join('')}
     </div>`;
@@ -233,7 +235,9 @@ function viewNew() {
   wireRows();
 }
 
-/* Search: Sinhala script or English letters, tolerant of spelling, like trigram matching. */
+/* Search: Sinhala script or English letters, tolerant of spelling, like trigram matching.
+   A name comes first. After names come the kind of film (thriller, teledrama), the year, and the
+   people and words in the description (an actor, a director, "gangster"). */
 const norm = s => s.toLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 function trigrams(s) {
   const p = `  ${s} `; const g = new Set();
@@ -248,6 +252,7 @@ function similarity(a, b) {
 function searchTitles(q) {
   const nq = norm(q);
   if (!nq) return [];
+  const words = nq.split(' ');
   return visibleTitles().concat(upcomingTitles()).map(ti => {
     const names = [ti.en, ti.si, ...(ti.aliases || [])].filter(Boolean).map(norm);
     let score = 0;
@@ -257,6 +262,13 @@ function searchTitles(q) {
       else if (n.includes(nq)) score = Math.max(score, 1.5);
       else score = Math.max(score, similarity(n, nq));
     });
+    if (score < 1) {
+      const kinds = ti.genres.flatMap(g => GENRES[g] || []).concat(CATEGORIES[ti.cat] ? [CATEGORIES[ti.cat].en, CATEGORIES[ti.cat].si] : []).map(norm);
+      const about = ` ${norm(`${ti.syn || ''} ${ti.synSi || ''}`)}`;
+      if (kinds.some(k => k === nq || (nq.length >= 3 && k.startsWith(nq)))) score = 0.9;
+      else if (String(ti.year || '') === nq) score = 0.8;
+      else if (nq.length >= 3 && words.every(w => about.includes(` ${w}`))) score = 0.7;
+    }
     return { ti, score };
   }).filter(x => x.score >= 0.3).sort((a, b) => b.score - a.score).map(x => x.ti);
 }
@@ -327,6 +339,7 @@ function viewTitle(id) {
   if (upcoming) actions = hasTrailer ? `<a class="btn btn-primary btn-lg" href="#/watch/${ti.id}/trailer">${icon('film')}${esc(t('freeTrailer'))}</a>` : '';
   else if (!blocked && !expired) actions = `<a class="btn btn-primary btn-lg" href="${playHref(ti)}">${icon('play')}${esc(playText)}</a>
     ${hasTrailer ? `<a class="btn btn-quiet btn-lg" href="#/watch/${ti.id}/trailer">${esc(L('Trailer', 'ට්‍රේලරය'))}</a>` : ''}`;
+  if (store.user) actions += `<button class="btn btn-ghost btn-lg" data-act="toggleList" data-id="${ti.id}" aria-pressed="${!!store.list[ti.id]}">${listBtnInner(!!store.list[ti.id])}</button>`;
   actions += `<button class="btn btn-ghost btn-lg" data-act="shareTitle" data-id="${ti.id}">${icon('share')}${esc(L('Share link', 'සබැඳිය බෙදාගන්න'))}</button>`;
   const meta = [ti.year, ti.genres.map(genreName).join(', '), isSeries(ti) ? `${seasonText(ti)} · ${t('minutes', { n: ti.mins })} ${L('episodes', 'කථාංග')}` : t('minutes', { n: ti.mins })].filter(Boolean);
   const startSeason = prog ? prog.s : 1;

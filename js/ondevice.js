@@ -20,7 +20,7 @@ function deviceLoad() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(DEVICE_KEY)); } catch (e) { /* starts empty */ }
   return Object.assign({
-    users: [], subs: {}, payments: [], progress: {}, hits: {}, voucherFails: {}, vouchersUsed: {}, resets: [], nextPayment: 1,
+    users: [], subs: {}, payments: [], progress: {}, lists: {}, hits: {}, voucherFails: {}, vouchersUsed: {}, resets: [], nextPayment: 1,
     settings: { overrides: {}, custom_titles: [], share_links: [], banner: DEFAULT_BANNER.slice(), row_order: DEFAULT_ROWS.slice() },
   }, saved && typeof saved === 'object' ? saved : {});
 }
@@ -92,6 +92,7 @@ function deviceAccount(d, u) {
     payments: d.payments.filter(p => p.user_id === u.id).sort((a, b) => b.created_at - a.created_at || b.id - a.id).slice(0, 50)
       .map(p => ({ created_at: p.created_at, method: p.method, amount: p.amount, currency: p.currency, status: p.status, ref: p.ref })),
     progress: Object.values(d.progress[u.id] || {}),
+    list: Object.entries(d.lists[u.id] || {}).map(([title_id, added_at]) => ({ title_id, added_at })),
   };
 }
 const devicePasswordOk = pw => pw.length >= 8 && pw.length <= 200;
@@ -159,6 +160,29 @@ const DEVICE_ROUTES = {
       if (!name) deviceFail(400, 'bad_name');
       user.name = name;
     }
+    return { ok: true };
+  } },
+
+  /* The current password is asked for again, so a phone left unlocked is not enough to change it. */
+  'POST password': { auth: true, fn: async ({ d, body, user }) => {
+    deviceLimit(d, 'password:' + user.id, 10, 15 * 60000);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!devicePasswordOk(password)) deviceFail(400, 'weak_password', 'Use at least 8 characters.');
+    if (!(await deviceCheckPassword(String(body.current || ''), user.password_hash))) deviceFail(400, 'bad_current', 'Your current password is wrong.');
+    user.password_hash = await deviceHashPassword(password);
+    d.resets = d.resets.filter(x => x.user_id !== user.id);
+    return { ok: true };
+  } },
+
+  /* My List: `on` saves the title, anything else takes it off. */
+  'POST mylist': { auth: true, fn: ({ d, body, user }) => {
+    const id = typeof body.title_id === 'string' ? body.title_id : '';
+    if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(id)) deviceFail(400, 'bad_title', 'That title cannot be saved.');
+    const mine = d.lists[user.id] || (d.lists[user.id] = {});
+    if (body.on === true) {
+      if (!mine[id] && Object.keys(mine).length >= 500) deviceFail(400, 'list_full', 'Your list is full.');
+      mine[id] = mine[id] || Date.now();
+    } else delete mine[id];
     return { ok: true };
   } },
 

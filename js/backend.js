@@ -37,7 +37,7 @@ let progressSent = {};
 function clearAccount() {
   store.user = null;
   store.sub = { status: 'none', trialUsed: false };
-  store.payments = []; store.progress = {}; store.otherStreams = [];
+  store.payments = []; store.progress = {}; store.otherStreams = []; store.list = {};
   progressSent = {};
 }
 
@@ -49,6 +49,7 @@ function applyAccount(a) {
   if (COUNTRIES[u.country]) store.country = u.country;
   store.sub = subFromRow(a.sub);
   store.payments = (a.payments || []).map(r => ({ date: r.created_at, method: r.method, amount: Number(r.amount), currency: r.currency, status: r.status, ref: r.ref }));
+  store.list = Object.fromEntries((a.list || []).map(r => [r.title_id, r.added_at]));
   store.progress = {}; progressSent = {};
   (a.progress || []).forEach(r => {
     store.progress[r.title_id] = { s: r.season, e: r.episode, pos: r.pos, dur: r.dur, ts: r.updated_at, done: r.done };
@@ -123,6 +124,8 @@ function authMessage(error) {
   if (c === 'too_many') return L('Too many tries. Wait a few minutes and try again.', 'උත්සාහයන් වැඩියි. මිනිත්තු කිහිපයකින් නැවත උත්සාහ කරන්න.');
   if (c === 'weak_password') return L('Please use at least 8 characters.', 'අවම වශයෙන් අකුරු 8ක් භාවිත කරන්න.');
   if (c === 'bad_email') return L('Please enter a real email address.', 'නිවැරදි ඊමේල් ලිපිනයක් ඇතුළත් කරන්න.');
+  if (c === 'bad_current') return L('Your current password is wrong.', 'ඔබගේ වත්මන් මුරපදය වැරදියි.');
+  if (c === 'bad_name') return L('Enter your name.', 'ඔබගේ නම ඇතුළත් කරන්න.');
   if (c === 'bad_token') return L('This reset link has expired or was already used. Ask for a new one.', 'මෙම සබැඳිය කල් ඉකුත් වී ඇත. අලුත් එකක් ඉල්ලන්න.');
   if (error instanceof TypeError) return L('Could not reach the server. Is the Nexflix window still open?', 'සේවාදායකයට සම්බන්ධ විය නොහැක.');
   return (error && error.message) || L('Something went wrong. Please try again.', 'යමක් වැරදුණා. නැවත උත්සාහ කරන්න.');

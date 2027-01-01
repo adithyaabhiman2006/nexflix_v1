@@ -1,7 +1,7 @@
 /* Interface text in English and Sinhala. Sinhala copy should get a native-speaker review before real use. */
 const STRINGS = {
   home: ['Home', 'මුල් පිටුව'],
-  newTrending: ['New & coming', 'අලුත් හා එන'],
+  newTrending: ['New & popular', 'අලුත් හා ජනප්‍රිය'],
   search: ['Search', 'සොයන්න'],
   searchPh: ['Titles, in Sinhala or English', 'සිංහලෙන් හෝ ඉංග්‍රීසියෙන් සොයන්න'],
   account: ['Account', 'ගිණුම'],
@@ -46,7 +46,7 @@ const STRINGS = {
   notFound: ['We can\'t find that page', 'එම පිටුව සොයාගත නොහැක'],
   backHome: ['Back to home', 'මුල් පිටුවට'],
 
-  searchEmpty: ['Try a title in Sinhala script or English letters, like {a} or {b}.', '{a} හෝ {b} ලෙස සොයා බලන්න.'],
+  searchEmpty: ['Try a title, an actor or a kind of film, in Sinhala or English letters, like {a} or {b}.', 'නමක්, නළුවෙකු හෝ චිත්‍රපට වර්ගයක් සොයන්න. උදා: {a} හෝ {b}.'],
   searchNone: ['Nothing matches "{q}" in {country}.', '{country} තුළ "{q}" සඳහා ප්‍රතිඵල නැත.'],
   searchResults: ['Results for "{q}"', '"{q}" සඳහා ප්‍රතිඵල'],
 

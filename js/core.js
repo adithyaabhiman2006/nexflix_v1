@@ -14,6 +14,7 @@ const store = Object.assign({
   user: null,
   sub: { status: 'none', trialUsed: false },
   payments: [], progress: {}, otherStreams: [],
+  list: {}, /* My List: title id -> when it was saved */
   subLang: 'si', quality: 'auto', cookieChoice: null,
   bgLevel: 50, /* background brightness, 0 darkest to 100 lightest; 50 is the design's own shade */
   admin: { over: {}, custom: [], banner: DEFAULT_BANNER.slice(), rows: DEFAULT_ROWS.slice(), links: [] },
@@ -54,6 +55,7 @@ const ICON_PATHS = {
   up: '<path d="m6 15 6-6 6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   share: '<circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="m8.4 10.8 7.2-3.6M8.4 13.2l7.2 3.6"/>',
   film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 9.5h5M3 14.5h5M16 9.5h5M16 14.5h5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -256,14 +258,33 @@ function continueList() {
     .filter(x => x.ti && x.ti.poster && !x.p.done && isVisible(x.ti)).sort((a, b) => b.p.ts - a.p.ts);
 }
 
+/* My List: the titles the member saved, newest first. Tall posters come before wide pictures, so the row is not a mix of shapes. */
+function myListTitles() {
+  const saved = Object.keys(store.list).sort((a, b) => store.list[b] - store.list[a]).map(getTitle).filter(x => x && (isVisible(x) || isUpcoming(x)));
+  return saved.filter(x => x.poster).concat(saved.filter(x => !x.poster));
+}
+const listBtnInner = on => `${icon(on ? 'check' : 'plus')}${esc(on ? L('In My List', 'මගේ ලැයිස්තුවේ ඇත') : L('My List', 'මගේ ලැයිස්තුව'))}`;
+ACTIONS.toggleList = async el => {
+  const id = el.dataset.id, on = !store.list[id];
+  const show = v => { if (v) store.list[id] = Date.now(); else delete store.list[id]; if (el.isConnected) { el.innerHTML = listBtnInner(v); el.setAttribute('aria-pressed', v); } };
+  show(on);
+  try { await api('mylist', { title_id: id, on }); }
+  catch (e) { show(!on); toast(L('Could not save. Please try again.', 'සුරැකීමට නොහැකි විය. නැවත උත්සාහ කරන්න.')); return; }
+  toast(on ? L('Added to My List', 'මගේ ලැයිස්තුවට එක් කළා') : L('Removed from My List', 'මගේ ලැයිස්තුවෙන් ඉවත් කළා'));
+};
+
 /* Shared card markup */
 function cardHTML(ti, opts = {}) {
   const p = opts.progress;
   /* Posters already carry their name, so they get no overlay. Time left moves to a small tag. */
   const isPoster = !!(ti.poster || ti.wide);
-  const left = p ? `${isSeries(ti) ? `S${p.s}:E${p.e} · ` : ''}${t('left', { n: Math.max(1, Math.round((p.dur - p.pos) / 60)) })}` : '';
-  const tagText = opts.tag || (isPoster ? left : '');
-  const tag = tagText ? `<span class="card-tag ${opts.tagClass || ''}">${esc(tagText)}</span>` : '';
+  /* The label on a poster is short, so it stays on one line in Sinhala too. It is in two pieces: when the
+     phone is set to large text the second piece drops to a new line, instead of the words being cut. */
+  const mins = p ? Math.max(1, Math.round((p.dur - p.pos) / 60)) : 0;
+  const epPart = p && isSeries(ti) ? `S${p.s}:E${p.e} ·` : '', timePart = p ? L(`${mins} min left`, `තව මිනි. ${mins}`) : '';
+  const left = [epPart, timePart].filter(Boolean).join(' ');
+  const tagInner = opts.tag ? esc(opts.tag) : isPoster && p ? `${epPart ? `<span>${esc(epPart)}</span>` : ''}<span>${esc(timePart)}</span>` : '';
+  const tag = tagInner ? `<span class="card-tag ${opts.tagClass || ''}">${tagInner}</span>` : '';
   const pct = p ? Math.min(100, (p.pos / p.dur) * 100) : 0;
   const overlay = isPoster ? '' : `<span class="card-shade"></span>`;
   const text = isPoster ? '' : `<span class="card-text"><span class="art-title font-${ti.font || 'display'}" style="display:block">${esc(nm(ti))}</span>

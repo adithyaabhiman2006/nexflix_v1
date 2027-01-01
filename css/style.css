@@ -1166,3 +1166,32 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .pay-other { margin-top: 8px; }
 /* In the player, a message sits above the row of buttons instead of on it. */
 body:has(#player) .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
+
+/* ---- Second customer check ---- */
+/* The player: subtitles sit above the seek bar and the buttons, however the phone is held. */
+.player { --ctl: 112px; }
+.subs { bottom: max(14%, var(--ctl)); }
+/* Small phones: the clock gets its own line, so the eight buttons share the whole width. */
+@media (max-width: 480px) {
+  .player { --ctl: 136px; }
+  .p-ctrls { flex-wrap: wrap; gap: 0; }
+  .p-ctrls .p-clock { order: -1; flex: 0 0 100%; margin: 0 0 2px 2px; font-size: 13px; }
+  .p-ctrls .p-btn { flex: 1 1 0; width: auto; min-width: 0; max-width: 52px; }
+  .p-panel { bottom: 116px; }
+}
+/* Top 10: number 1 is a thin figure, so it stands beside its poster instead of half behind it. */
+.rank-card:first-child .rank-num { margin-right: .04em; }
+/* The bottom menu gives a long word the room it needs, also when the phone is set to large text. */
+@media (max-width: 1040px) { .mobile-tabs a { min-width: min-content; padding-left: 3px; padding-right: 3px; } }
+/* "Time left" on a poster is one line. With large text on the phone its second piece takes a new line. */
+.card.has-progress .card-tag { display: flex; flex-wrap: wrap; column-gap: .3em; max-width: calc(100% - 12px); letter-spacing: 0; }
+.card.has-progress .card-tag span { white-space: nowrap; }
+/* Payment history on a phone: each payment is a small card, so nothing is off the side of the screen. */
+@media (max-width: 640px) {
+  .pay-table thead { display: none; }
+  .pay-table, .pay-table tbody, .pay-table tr { display: block; }
+  .pay-table tr { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .pay-table tr:last-child { border-bottom: 0; }
+  .pay-table td { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 3px 0; border: 0; text-align: right; overflow-wrap: anywhere; }
+  .pay-table td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 13px; text-align: left; }
+}

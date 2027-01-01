@@ -109,12 +109,13 @@ function route(force) {
 }
 
 /* The phone's Back button. The app calls this (MainActivity.onBackPressed) and closes when the answer is
-   'exit'. First it closes whatever is open on top; a main tab goes to the first page; any other page goes
+   'exit'. First it closes whatever is open on top (a pop-up, the profile menu, a menu in the player); a main tab goes to the first page; any other page goes
    back one step. */
 function deviceBack() {
   if ($('#modal-root').firstElementChild) { closeModal(); return 'stay'; }
   const menu = $('#user-menu');
   if (menu && !menu.hidden) { menu.hidden = true; return 'stay'; }
+  if (closePlayerPanel()) return 'stay';
   const name = parseHash().parts[0];
   const first = store.user ? '#/' : '#/welcome';
   if (!name || name === 'welcome') return 'exit';

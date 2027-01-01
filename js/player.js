@@ -12,6 +12,15 @@ const fmtTime = s => {
   return (h ? `${h}:${String(m).padStart(2, '0')}` : m) + ':' + String(r).padStart(2, '0');
 };
 
+/* Closes the subtitles or episodes menu. Answers whether one was open (the phone's Back button asks). */
+function closePlayerPanel() {
+  const slot = $('#p-panel-slot');
+  if (!slot || !slot.firstElementChild) return false;
+  slot.innerHTML = ''; slot.dataset.kind = '';
+  const b = $('#p-settings'); if (b) b.classList.remove('on');
+  return true;
+}
+
 function viewWatch(id, seg1, seg2) {
   const ti = getTitle(id);
   if (!ti) return viewNotFound();
@@ -160,7 +169,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
 
   function togglePanel(kind) {
     const slot = $('#p-panel-slot');
-    const close = () => { slot.innerHTML = ''; slot.dataset.kind = ''; $('#p-settings').classList.remove('on'); };
+    const close = closePlayerPanel;
     if (slot.dataset.kind === kind && slot.firstElementChild) { close(); return; }
     slot.dataset.kind = kind;
     $('#p-settings').classList.toggle('on', kind === 'settings');

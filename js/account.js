@@ -72,6 +72,11 @@ function payPanel() {
   return `${head}<form data-form="cardStart" class="pay-form">${summary}<button class="btn btn-primary btn-block btn-lg">${esc(goLabel)}</button></form>`;
 }
 function gatewayPanel() {
+  /* The phone app is a test version that asks for no card, so it says so and goes on. */
+  if (ON_DEVICE) return `<div class="gateway-sim"><span class="pill">${esc(L('Test version', 'පරීක්ෂණ අනුවාදය'))}</span>
+    <h2 style="margin-top:12px">${esc(L('No money is taken', 'මුදල් අය නොකෙරේ'))}</h2>
+    <p class="muted">${esc(L('This test version of Nexflix does not ask for a card and charges nothing.', 'Nexflix හි මෙම පරීක්ෂණ අනුවාදය කාඩ්පතක් නොඉල්ලන අතර කිසිදු මුදලක් අය නොකරයි.'))}</p>
+    <div class="row-btns"><button class="btn btn-primary btn-lg" data-act="gwResult" data-r="ok">${esc(L('Continue', 'ඉදිරියට'))}</button></div></div>`;
   return `<div class="gateway-sim"><span class="pill">${esc(L('Payment gateway simulator', 'ගෙවීම් අනුකාරකය'))}</span>
     <h2 style="margin-top:12px">${esc(L('The provider\'s hosted page opens here', 'සේවාවේ පිටුව මෙහි විවෘත වේ'))}</h2>
     <p class="muted">${esc(L('Choose how the demo payment should turn out.', 'ආදර්ශන ගෙවීමේ ප්‍රතිඵලය තෝරන්න.'))}</p>
@@ -161,7 +166,7 @@ function viewAccount() {
   const tab = new URLSearchParams(location.hash.split('?')[1] || '').get('tab');
   const cur = ACCOUNT_TABS.some(x => x[0] === tab) ? tab : 'membership';
   const st = STATUS_PILL[s.status] || STATUS_PILL.none;
-  const dateLabel = s.status === 'trial' ? L('First payment', 'පළමු ගෙවීම') : s.status === 'cancelled' ? L('Access ends', 'ප්‍රවේශය අවසන් වන්නේ') : s.status === 'expired' ? L('Ended on', 'අවසන් වූයේ') : L('Next payment', 'ඊළඟ ගෙවීම');
+  const dateLabel = s.status === 'trial' ? L('First payment', 'පළමු ගෙවීම') : s.status === 'cancelled' ? L('Access ends', 'ප්‍රවේශය අවසන් වන්නේ') : s.status === 'expired' ? L('Ended', 'අවසන් වූයේ') : L('Next payment', 'ඊළඟ ගෙවීම');
   const summaryLine = s.status === 'none' ? L('Choose a plan to start watching.', 'නැරඹීම ඇරඹීමට සැලසුමක් තෝරන්න.')
     : `${dateLabel} ${s.status === 'trial' || s.status === 'active' ? `${priceNow()} ` : ''}${L('on', '')} ${fmtDate(s.periodEnd)} · ${methodLabel(s.method)}`;
   const actions = `${s.status === 'none' || s.status === 'expired' ? `<a class="btn btn-primary btn-sm" href="#/plans">${esc(t('subscribeNow'))}</a>` : ''}
@@ -174,10 +179,11 @@ function viewAccount() {
         <dt>${esc(L('Status', 'තත්ත්වය'))}</dt><dd>${pill(st)}</dd>
         ${s.status !== 'none' ? `<dt>${esc(L('Plan', 'සැලසුම'))}</dt><dd>${esc(t('planName'))}, ${esc(priceNow())} ${esc(t('perMonth'))}</dd>` : ''}
         ${s.status === 'cancelled' && s.cancelReason && CANCEL_REASONS[s.cancelReason] ? `<dt>${esc(L('Reason given', 'ලබා දුන් හේතුව'))}</dt><dd>${esc(L(CANCEL_REASONS[s.cancelReason][0], CANCEL_REASONS[s.cancelReason][1]))}</dd>` : ''}
-      </dl></section>`,
+      </dl>
+      <div class="panel-actions"><button class="btn btn-ghost btn-sm" data-act="editName">${esc(L('Change name', 'නම වෙනස් කරන්න'))}</button><button class="btn btn-ghost btn-sm" data-act="editPassword">${esc(L('Change password', 'මුරපදය වෙනස් කරන්න'))}</button></div></section>`,
     payments: () => `<section class="panel panel-flush"><h2>${esc(t('paymentHistory'))}</h2>
-      ${store.payments.length ? `<div class="table-wrap"><table class="tbl tbl-caps"><thead><tr><th>${esc(L('Date', 'දිනය'))}</th><th>${esc(L('Description', 'විස්තරය'))}</th><th>${esc(L('Paid with', 'ගෙවූ ක්‍රමය'))}</th><th>${esc(L('Amount', 'මුදල'))}</th><th>${esc(L('Reference', 'යොමුව'))}</th></tr></thead>
-        <tbody>${store.payments.map(p => `<tr><td>${esc(fmtDate(p.date))}</td><td>${esc(payDescription(p))}${p.status === 'failed' || p.status === 'pending' ? ` ${pill(PAY_PILL[p.status])}` : ''}</td><td>${p.status === 'trial' ? '–' : esc(methodLabel(p.method))}</td><td>${p.status === 'trial' ? esc(L('Free', 'නොමිලේ')) : esc(money(p.amount, p.currency))}</td><td class="muted">${esc(p.ref)}</td></tr>`).join('')}</tbody></table></div>`
+      ${store.payments.length ? `<div class="table-wrap"><table class="tbl tbl-caps pay-table"><thead><tr><th>${esc(L('Date', 'දිනය'))}</th><th>${esc(L('Description', 'විස්තරය'))}</th><th>${esc(L('Paid with', 'ගෙවූ ක්‍රමය'))}</th><th>${esc(L('Amount', 'මුදල'))}</th><th>${esc(L('Reference', 'යොමුව'))}</th></tr></thead>
+        <tbody>${store.payments.map(p => `<tr><td data-label="${esc(L('Date', 'දිනය'))}">${esc(fmtDate(p.date))}</td><td data-label="${esc(L('Description', 'විස්තරය'))}"><span>${esc(payDescription(p))}${p.status === 'failed' || p.status === 'pending' ? ` ${pill(PAY_PILL[p.status])}` : ''}</span></td><td data-label="${esc(L('Paid with', 'ගෙවූ ක්‍රමය'))}">${p.status === 'trial' ? '–' : esc(methodLabel(p.method))}</td><td data-label="${esc(L('Amount', 'මුදල'))}">${p.status === 'trial' ? esc(L('Free', 'නොමිලේ')) : esc(money(p.amount, p.currency))}</td><td class="muted" data-label="${esc(L('Reference', 'යොමුව'))}">${esc(p.ref)}</td></tr>`).join('')}</tbody></table></div>`
         : `<p class="muted pad">${esc(L('No payments yet.', 'තවම ගෙවීම් නැත.'))}</p>`}</section>
       <p class="acct-foot">${esc(L('Questions about a payment?', 'ගෙවීමක් ගැන ප්‍රශ්නද?'))} <a class="link" href="#/info/contact">${esc(L('Contact support', 'සහාය අමතන්න'))}</a> ${esc(L('with the reference shown above.', 'ඉහත යොමුව සමඟ.'))}</p>`,
     screens: () => {
@@ -188,7 +194,7 @@ function viewAccount() {
         ${store.otherStreams.map(d => `<div class="device">${icon(d.icon)}<div class="grow"><b>${esc(d.name)}</b><small>${esc(d.where)} · ${d.streaming ? esc(L('Streaming now', 'දැන් නරඹමින්')) : esc(L('Idle', 'නිෂ්ක්‍රීය'))}</small></div>
           ${d.streaming ? `<button class="btn btn-ghost btn-sm" data-act="stopStream" data-id="${d.id}">${esc(L('Stop stream', 'නවත්වන්න'))}</button>` : ''}
           <button class="btn btn-ghost btn-sm" data-act="removeDevice" data-id="${d.id}">${esc(t('signOut'))}</button></div>`).join('')}
-        <div class="panel-actions"><button class="btn btn-ghost btn-sm" data-act="simStream">${esc(L('Demo: start a stream on another device', 'ආදර්ශනය: වෙනත් උපාංගයක නරඹන්න'))}</button></div></section>`;
+        ${ON_DEVICE ? '' : `<div class="panel-actions"><button class="btn btn-ghost btn-sm" data-act="simStream">${esc(L('Demo: start a stream on another device', 'ආදර්ශනය: වෙනත් උපාංගයක නරඹන්න'))}</button></div>`}</section>`;
     },
     language: () => `<section class="panel"><h2>${esc(L('Settings', 'සැකසුම්'))}</h2><div class="pref-row">
       <label class="field"><span>${esc(t('language'))}</span><select class="input" data-change="setLang"><option value="en" ${store.lang === 'en' ? 'selected' : ''}>English</option><option value="si" ${store.lang === 'si' ? 'selected' : ''}>සිංහල</option></select></label>
@@ -229,6 +235,36 @@ ACTIONS.simStream = () => {
 };
 ACTIONS.stopStream = el => { const d = store.otherStreams.find(x => x.id === el.dataset.id); if (d) d.streaming = false; save(); viewAccount(); };
 ACTIONS.removeDevice = el => { store.otherStreams = store.otherStreams.filter(x => x.id !== el.dataset.id); save(); viewAccount(); };
+/* Name and password, changed from the Membership tab. */
+ACTIONS.editName = () => {
+  openModal(`<div class="modal-pad"><h2>${esc(L('Change name', 'නම වෙනස් කරන්න'))}</h2><form data-form="profileName">
+    <label class="field"><span>${esc(t('fName'))}</span><input class="input" name="name" required maxlength="80" value="${esc(store.user.name)}" autocomplete="name"></label>
+    <div class="form-err" role="alert"></div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="closeModal">${esc(L('Cancel', 'අවලංගු කරන්න'))}</button><button class="btn btn-primary">${esc(L('Save name', 'නම සුරකින්න'))}</button></div></form></div>`, { size: 'sm', label: L('Change name', 'නම වෙනස් කරන්න') });
+};
+FORMS.profileName = async f => {
+  const name = f.name.value.trim();
+  if (!name) { formErr(f, L('Enter your name.', 'ඔබගේ නම ඇතුළත් කරන්න.')); return; }
+  formBusy(f, true);
+  try { await api('profile', { name }); } catch (e) { formBusy(f, false); formErr(f, authMessage(e)); return; }
+  store.user.name = name.slice(0, 80);
+  closeModal(); renderChrome(true); viewAccount();
+  toast(L('Your name is saved', 'ඔබගේ නම සුරැකිණි'));
+};
+ACTIONS.editPassword = () => {
+  openModal(`<div class="modal-pad"><h2>${esc(L('Change password', 'මුරපදය වෙනස් කරන්න'))}</h2><form data-form="changePassword">
+    <label class="field"><span>${esc(L('Current password', 'වත්මන් මුරපදය'))}</span><input class="input" name="current" type="password" required autocomplete="current-password"></label>
+    <label class="field"><span>${esc(L('New password', 'නව මුරපදය'))}</span><input class="input" name="password" type="password" required minlength="8" autocomplete="new-password"><div class="field-hint">${esc(L('At least 8 characters', 'අවම වශයෙන් අකුරු 8ක්'))}</div></label>
+    <div class="form-err" role="alert"></div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="closeModal">${esc(L('Cancel', 'අවලංගු කරන්න'))}</button><button class="btn btn-primary">${esc(L('Save password', 'මුරපදය සුරකින්න'))}</button></div></form></div>`, { size: 'sm', label: L('Change password', 'මුරපදය වෙනස් කරන්න') });
+};
+FORMS.changePassword = async f => {
+  formBusy(f, true);
+  try { await api('password', { current: f.current.value, password: f.password.value }); } catch (e) { formBusy(f, false); formErr(f, authMessage(e)); return; }
+  closeModal();
+  toast(L('Your new password is saved', 'ඔබගේ නව මුරපදය සුරැකිණි'));
+};
+
 ACTIONS.askCancel = () => {
   openModal(`<div class="modal-pad"><h2>${esc(t('cancelMembership'))}?</h2>
     <p class="muted">${esc(L(`You can keep watching until ${fmtDate(store.sub.periodEnd)}. You won't be charged again.`, `${fmtDate(store.sub.periodEnd)} දක්වා නැරඹිය හැක. නැවත මුදල් අය නොවේ.`))}</p>
