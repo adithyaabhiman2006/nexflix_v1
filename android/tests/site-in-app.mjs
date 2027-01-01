@@ -58,6 +58,15 @@ const open = async hash => { await page.evaluate(h => { location.hash = h; }, ha
 const call = (p, body) => page.evaluate(async (p, body) => { try { return await api(p, body); } catch (e) { return { failed: e.code, status: e.status }; } }, p, body);
 const submit = form => page.$eval(`form[data-form=${form}] button:not([type=button])`, b => b.click());
 const email = `test-${Date.now()}@example.com`;
+// Links and buttons on screen that a thumb would miss: less than 36 px tall or wide. Boxes to type in are left out.
+const small = () => page.evaluate(() => [...document.querySelectorAll('#app a, #app button, #nav a, #nav button, #footer a')].filter(el => {
+  const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+  return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && +st.opacity > 0.05 && !el.closest('[hidden]') && (r.height < 36 || r.width < 36);
+}).map(el => `${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`));
+// Brings a button to the middle of the screen first, so the tap cannot land on the bottom menu that floats over the page.
+const tapMid = async sel => { await page.$eval(sel, el => el.scrollIntoView({ block: 'center' })); await sleep(120); await page.tap(sel); await sleep(280); };
+const formSays = form => text(`form[data-form=${form}] .form-err`);
+const hasSinhala = s => /[\u0D80-\u0DFF]/.test(s);
 
 console.log('Start');
 // A stand-in for the Android side: it notes when the page asks for the bars around it to be coloured,
@@ -65,6 +74,8 @@ console.log('Start');
 await page.evaluateOnNewDocument(() => {
   window.barCalls = [];
   window.NexflixApp = { bars: (colour, light) => window.barCalls.push({ colour, light, opening: document.documentElement.classList.contains('nx-loading') }) };
+  // The videos that had been asked for by the moment the opening screen went.
+  window.addEventListener('nx-opened', () => { window.videosAtOpen = performance.getEntriesByType('resource').filter(e => e.name.endsWith('.mp4')).length + document.querySelectorAll('video').length; });
 });
 const began = Date.now();
 await page.goto(`${APP}/index.html`, { waitUntil: 'domcontentloaded' });
@@ -82,10 +93,32 @@ await page.waitForFunction(() => !document.getElementById('nx-loader'));
 check(await page.evaluate(() => document.fonts.check('700 20px "Space Grotesk"') && document.fonts.check('16px Manrope') && document.fonts.check('16px "Noto Sans Sinhala"', 'සිංහල')), 'its own fonts are loaded');
 await shot('1-welcome');
 
+console.log('A new customer on the first page');
+check((await small()).length === 0, 'welcome page: every link and button is big enough to tap', (await small()).join(' | '));
+await page.tap('form[data-form=landingSignup] button');
+await sleep(300);
+check((await formSays('landingSignup')).includes('Enter your email') && await page.evaluate(() => location.hash) === '#/welcome', '"Start free trial" with no email says what is missing', await formSays('landingSignup'));
+await page.type('#landing-email', 'nimal@');
+check((await formSays('landingSignup')) === '', 'the message goes away when the customer starts typing', await formSays('landingSignup'));
+await page.tap('form[data-form=landingSignup] button');
+await sleep(300);
+check((await formSays('landingSignup')).includes('name@example.com') && await page.evaluate(() => location.hash) === '#/welcome', 'a half-typed email is explained', await formSays('landingSignup'));
+await shot('1b-welcome-email-message');
+await page.$eval('#landing-email', i => { i.value = ''; });
+await page.type('#landing-email', email);
+await page.tap('form[data-form=landingSignup] button');
+await at('#/signup');
+check(await page.$eval('form[data-form=signup] input[name=email]', i => i.value) === email, 'a full email goes on to sign-up, already filled in');
+check((await small()).length === 0, 'sign-up page: every link and button is big enough to tap', (await small()).join(' | '));
+await open('#/login');
+await page.tap('form[data-form=login] button');
+await sleep(300);
+check((await formSays('login')).includes('Enter your email'), 'sign-in with empty boxes says what is missing', await formSays('login'));
+check((await small()).length === 0, 'sign-in page: every link and button is big enough to tap', (await small()).join(' | '));
+
 console.log('Sign up and start the free trial');
 await open('#/signup');
 await page.type('form[data-form=signup] input[name=name]', 'Test Viewer');
-await page.type('form[data-form=signup] input[name=email]', email);
 await page.type('form[data-form=signup] input[name=password]', 'short');
 await page.$eval('form[data-form=signup]', f => f.noValidate = true);
 await submit('signup');
@@ -96,16 +129,69 @@ await submit('signup');
 await at('#/plans');
 check(await page.evaluate(() => store.user && store.user.role === 'viewer' && store.sub.status === 'none'), 'the account is made, as a viewer with no membership');
 await shot('2-plans');
+check((await small()).length === 0, 'plans page: every link and button is big enough to tap', (await small()).join(' | '));
+// Voucher: the app's test code is not shown to customers, and an empty box is explained.
+await tapMid('.pay-opt[data-m=voucher]');
+check(!/NXF-DEMO|Test code/i.test(await text('#pay-panel')), 'the voucher screen does not show the test code', await text('#pay-panel .field-hint'));
+await tapMid('form[data-form=voucher] button');
+check((await formSays('voucher')).includes('voucher code'), 'an empty voucher box says what is missing', await formSays('voucher'));
+// Dialog: a wrong number is explained, and the code screen has a way back.
+await tapMid('.pay-opt[data-m=dialog]');
+await page.type('form[data-form=dialogStart] input[name=phone]', '12345');
+await tapMid('form[data-form=dialogStart] button');
+check((await formSays('dialogStart')).includes('0771234567') && !(await page.$('form[data-form=dialogOtp]')), 'a wrong Dialog number is explained', await formSays('dialogStart'));
+await page.$eval('form[data-form=dialogStart] input[name=phone]', i => { i.value = ''; });
+await page.type('form[data-form=dialogStart] input[name=phone]', '0771234567');
+await tapMid('form[data-form=dialogStart] button');
+await page.waitForSelector('form[data-form=dialogOtp]');
+const wayBack = await page.$('#pay-panel [data-act=payRestart]');
+check(!!wayBack, 'the Dialog code screen has a way back to the other ways to pay');
+if (wayBack) await tapMid('#pay-panel [data-act=payRestart]');
+else await page.evaluate(() => { checkout = { method: 'dialog', stage: 'choose' }; repaintPay(); });
+check((await page.$$('.pay-opt')).length === 3, 'and it brings the three ways to pay back');
+// Card: a declined card says so, and the customer can try again.
+await tapMid('.pay-opt[data-m=card]');
+await submit('cardStart');
+await page.waitForSelector('[data-act=gwResult][data-r=failed]');
+await tapMid('[data-act=gwResult][data-r=failed]');
+check(/haven't been charged/.test(await text('#pay-panel')), 'a declined card says nothing was charged', await text('#pay-panel'));
+await tapMid('#pay-panel [data-act=payRestart]');
 await submit('cardStart');
 await page.waitForSelector('[data-act=gwResult][data-r=ok]');
 await page.click('[data-act=gwResult][data-r=ok]');
 await at('#/');
-check(await page.evaluate(() => store.sub.status === 'trial' && hasAccess() && store.payments.length === 1 && store.payments[0].status === 'trial' && store.payments[0].amount === 0), 'the 7-day trial starts and nothing is charged');
+check(await page.evaluate(() => store.sub.status === 'trial' && hasAccess() && store.payments.length === 2 && store.payments[0].status === 'trial' && store.payments[0].amount === 0 && store.payments[1].status === 'failed'), 'the 7-day trial starts and nothing is charged', await page.evaluate(() => JSON.stringify(store.payments)));
 check((await call('membership/start', { method: 'card' })).error === 'already', 'a second start is refused');
 await page.waitForSelector('.hero');
 await shot('3-home');
 
 console.log('Closing and opening the app');
+await page.reload({ waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => window.videosAtOpen !== undefined);
+check(await page.evaluate(() => window.videosAtOpen) === 0, 'no video is loaded while the app is opening');
+await page.waitForSelector('.hero-slide');
+check(await page.evaluate(() => [...document.querySelectorAll('.hero-slide')].every((s, i) => [...s.querySelectorAll('img.art')].every(img => (img.loading === 'lazy') === (i > 0)))), 'the opening screen waits for the first banner picture only');
+await page.waitForFunction(() => [...document.querySelectorAll('.hero-slide img.art')].every(img => img.complete && img.naturalWidth > 0), { timeout: 8000 }).then(() => check(true, 'the other banner pictures still arrive'), () => check(false, 'the other banner pictures still arrive', 'a banner picture never arrived'));
+// This computer may be set to show fewer animations, which also switches trailers off: ask for the usual setting.
+await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+// A trailer asked for while the opening screen is still up waits until it has gone.
+const held = await page.evaluate(async () => {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const slide = [...document.querySelectorAll('.hero-slide')].find(s => getTitle(s.dataset.id).trailer), host = slide.querySelector('.hero-art');
+  if (heroTrailer) heroTrailer.stop();
+  document.documentElement.classList.add('nx-loading');
+  const tr = playTrailer(host, getTitle(slide.dataset.id), { delay: 50 });
+  await wait(400);
+  const during = !!host.querySelector('video');
+  document.documentElement.classList.remove('nx-loading');
+  window.dispatchEvent(new Event('nx-opened'));
+  await wait(400);
+  const after = !!host.querySelector('video');
+  tr.stop();
+  return { during, after };
+});
+check(!held.during && held.after, 'the banner trailer starts only after the opening screen has gone', JSON.stringify(held));
+await page.emulateMediaFeatures([]);
 await page.reload({ waitUntil: 'networkidle0' });
 await at('#/');
 check(await page.evaluate(e => store.user && store.user.email === e && hasAccess(), email), 'still signed in, membership kept');
@@ -152,7 +238,7 @@ check((await call('profile', { country: 'constructor' })).failed === 'bad_countr
 await page.evaluate(() => refreshAccount());
 await open('#/account');
 await page.waitForSelector('.panel');
-check(await page.evaluate(() => store.payments.length === 3 && store.payments[0].status === 'failed' && store.country === 'GB'), 'payments and the country are kept', await page.evaluate(() => JSON.stringify(store.payments)));
+check(await page.evaluate(() => store.payments.length === 4 && store.payments[0].status === 'failed' && store.country === 'GB'), 'payments and the country are kept', await page.evaluate(() => JSON.stringify(store.payments)));
 await shot('5-account');
 check((await call('admin/users')).status === 403 && (await call('settings', {})).status === 403, 'the admin panel is closed in the app');
 
@@ -170,7 +256,7 @@ await open('#/reset');
 await page.type('form[data-form=reset] input[name=email]', 'nobody@example.com');
 await submit('reset');
 await page.waitForFunction(() => document.querySelector('form[data-form=reset] .form-err').textContent);
-check((await text('form[data-form=reset] .form-err')).includes('No account on this phone'), 'reset: an unknown email is told so');
+check(/couldn.t reset/.test(await formSays('reset')) && !/no account/i.test(await formSays('reset')), 'reset: an unknown email gets a message that does not say whether an account exists', await formSays('reset'));
 await page.$eval('form[data-form=reset] input[name=email]', i => { i.value = ''; });
 await page.type('form[data-form=reset] input[name=email]', email);
 await submit('reset');
@@ -192,6 +278,15 @@ await page.evaluate(() => ACTIONS.toggleLang());
 await open('#/browse/cinema');
 check((await text('.mobile-tabs')).includes('ගිණුම') && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Sinhala pages fit the phone');
 await shot('6-cinema-si');
+const noSinhala = await page.evaluate(() => allTitles().filter(ti => !/[\u0D80-\u0DFF]/.test(synOf(ti))).map(ti => ti.id));
+check(noSinhala.length === 0, 'in Sinhala, every film and teledrama has a Sinhala description', noSinhala.join(', '));
+await open('#/');
+await page.waitForSelector('.hero-slide.on .hero-syn');
+check(hasSinhala(await text('.hero-slide.on .hero-syn')), 'the home page banner shows it', await text('.hero-slide.on .hero-syn'));
+await shot('6b-home-si');
+const plainPages = [];
+for (const p of ['about', 'help', 'contact', 'terms', 'privacy', 'refunds', 'cookies', 'copyright', 'ratings']) { await open('#/info/' + p); if (!hasSinhala(await text('.page-sub'))) plainPages.push(p); }
+check(plainPages.length === 0, 'and the help and policy pages are in Sinhala too', plainPages.join(', '));
 check(await page.evaluate(() => titleUrl('ayu')) === 'https://nexflix-yla9.onrender.com/#/title/ayu', 'shared links point at the website');
 console.log('Behaving like an app');
 // The phone's Back button: the app asks the page what to do (see deviceBack in js/router.js).
@@ -240,6 +335,12 @@ await page.waitForFunction(() => document.querySelector('#player.playing'));
 const note = await page.$eval('.demo-tag', el => { const r = el.getBoundingClientRect(); return { text: el.textContent, w: r.width, right: r.right, top: r.top }; }).catch(() => null);
 check(note && note.w > 100 && note.right <= 412 && note.top >= 0 && /Sample/.test(note.text), 'the film player says it is only a sample', JSON.stringify(note));
 await shot('8-sample-player');
+// Player menus, opened with taps.
+await touch('#p-settings');
+check((await page.$$('#p-panel-slot [data-sub]')).length === 3 && (await page.$$('#p-panel-slot [data-q]')).length === 5, 'the subtitles and quality menu opens');
+await touch('#p-panel-slot [data-q="720"]');
+check(await page.evaluate(() => store.quality === '720' && !document.querySelector('#p-panel-slot .p-panel')), 'choosing a quality saves it and closes the menu');
+check(await page.evaluate(() => { const tt = document.querySelector('#toast'); return !tt.hidden && tt.getBoundingClientRect().bottom <= document.querySelector('.p-ctrls').getBoundingClientRect().top; }), 'the message about it does not cover the player buttons');
 await touch('.p-top .p-btn');
 const left = await hashNow();
 await backKey();
@@ -253,6 +354,9 @@ await open('#/account?tab=screens');
 check((await text('.device')).includes('This phone'), 'the account page calls this device a phone', await text('.device'));
 await open('#/account?tab=help');
 check((await page.$$('.link-list a')).length === 9, 'every help and policy page can be reached from the account page');
+const tooSmall = [];
+for (const h of ['#/account?tab=language', '#/account?tab=payments', '#/account?tab=voucher', '#/account']) { await open(h); tooSmall.push(...(await small()).map(x => `${h}: ${x}`)); }
+check(tooSmall.length === 0, 'account pages: every link and button is big enough to tap', tooSmall.join(' | '));
 console.log('Movement between pages');
 // Which way the new page came in: the page sets this, and the stylesheet animates from it.
 const entered = () => page.evaluate(() => { const first = document.querySelector('#app').firstElementChild; return `${document.querySelector('#app').dataset.enter} ${getComputedStyle(first).animationName}`; });
