@@ -108,6 +108,10 @@ console.log(`    (ready ${((Date.now() - t0) / 1000).toFixed(1)}s after the tap)
 check(await js(`ON_DEVICE && document.fonts.check('16px Manrope') && document.fonts.check('700 20px "Space Grotesk"')`), 'runs from inside the app, with its own fonts');
 check(await js(`fetch('https://example.com/').then(() => 'reached', () => 'blocked')`) === 'blocked', 'cannot reach the internet');
 await sleep(600); shot('1-welcome');
+// A customer who taps the button before typing anything: the app says what is missing.
+await finger('form[data-form=landingSignup] button');
+check((await js(`document.querySelector('form[data-form=landingSignup] .form-err').textContent`)).includes('Enter your email') && await js(`location.hash`) === '#/welcome', '"Start free trial" with no email says what is missing', await js(`document.querySelector('form[data-form=landingSignup] .form-err').textContent`));
+shot('1b-welcome-message');
 
 console.log('Sign up, start the trial');
 await js(`location.hash = '#/signup'`);
@@ -122,6 +126,7 @@ await until(`location.hash === '#/' && store.sub.status === 'trial'`, 'trial sta
 check(await js(`hasAccess() && store.payments.length === 1`), 'signed up and on the free trial');
 await until(`[...document.querySelectorAll('.hero-slide.on img, .row img')].filter(i => i.loading !== 'lazy').every(i => i.complete && i.naturalWidth > 0)`, 'home pictures load');
 check(await js(`document.querySelectorAll('.row').length >= 3 && document.documentElement.scrollWidth <= innerWidth`), 'home shows its rows and fits the screen');
+check(await js(`(() => { const i = document.querySelector('.hero-slide.on img.art'); return i.naturalWidth; })()`) === 1280, 'the banner is the phone-sized picture', String(await js(`document.querySelector('.hero-slide.on img.art').naturalWidth`)));
 await sleep(800); shot('3-home');
 await until(`!!document.querySelector('.hero video.on')`, 'the banner trailer starts by itself', 25000);
 check(await js(`(() => { const v = document.querySelector('.hero video'); return !!v && !v.paused && v.videoWidth > 0; })()`), 'the banner plays its trailer');
@@ -211,6 +216,10 @@ try {
   await until(`!!document.querySelector('.panel')`, 'account page');
   check(await js(`document.documentElement.lang === 'si' && document.documentElement.scrollWidth <= innerWidth`), 'the account page opens in Sinhala and fits');
   await sleep(600); shot('7-account-si');
+  await js(`location.hash = '#/'`);
+  await until(`!!document.querySelector('.hero-slide.on .hero-syn')`, 'home page in Sinhala');
+  check(/[\u0D80-\u0DFF]/.test(await js(`document.querySelector('.hero-slide.on .hero-syn').textContent`)), 'film descriptions are in Sinhala', await js(`document.querySelector('.hero-slide.on .hero-syn').textContent`));
+  await sleep(600); shot('8-home-si');
   await js(`ACTIONS.toggleLang()`);
 } finally {
   adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable');
