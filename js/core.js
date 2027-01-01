@@ -2,7 +2,7 @@
 
 const STORE_KEY = 'nexflix.prefs.v1';
 /* Only these preferences stay in the browser. Accounts, membership and progress live in the database. */
-const PREF_KEYS = ['lang', 'theme', 'country', 'subLang', 'quality', 'cookieChoice', 'bgLevel'];
+const PREF_KEYS = ['lang', 'theme', 'country', 'subLang', 'quality', 'speed', 'cookieChoice', 'bgLevel'];
 const DEFAULT_BANNER = ['pravegaya', 'maya-3d', 'vijayaba-kollaya', 'the-wife'];
 const DEFAULT_ROWS = ['new', 'trending', 'teledrama', 'cinema', 'dubbed', 'programme', 'soon'];
 const STREAM_LIMIT = 2;
@@ -16,6 +16,7 @@ const store = Object.assign({
   payments: [], progress: {}, otherStreams: [],
   list: {}, /* My List: title id -> when it was saved */
   subLang: 'si', quality: 'auto', cookieChoice: null,
+  speed: 1, /* playback speed chosen in the player */
   bgLevel: 50, /* background brightness, 0 darkest to 100 lightest; 50 is the design's own shade */
   admin: { over: {}, custom: [], banner: DEFAULT_BANNER.slice(), rows: DEFAULT_ROWS.slice(), links: [] },
 }, loadStore());
@@ -56,6 +57,8 @@ const ICON_PATHS = {
   down: '<path d="m6 9 6 6 6-6"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M3 3l18 18M10.7 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.4 17.4 0 0 1-3.1 4M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7c1.6 0 3.1-.4 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   share: '<circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="m8.4 10.8 7.2-3.6M8.4 13.2l7.2 3.6"/>',
   film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 9.5h5M3 14.5h5M16 9.5h5M16 14.5h5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -258,10 +261,9 @@ function continueList() {
     .filter(x => x.ti && x.ti.poster && !x.p.done && isVisible(x.ti)).sort((a, b) => b.p.ts - a.p.ts);
 }
 
-/* My List: the titles the member saved, newest first. Tall posters come before wide pictures, so the row is not a mix of shapes. */
+/* My List: the titles the member saved, newest first. */
 function myListTitles() {
-  const saved = Object.keys(store.list).sort((a, b) => store.list[b] - store.list[a]).map(getTitle).filter(x => x && (isVisible(x) || isUpcoming(x)));
-  return saved.filter(x => x.poster).concat(saved.filter(x => !x.poster));
+  return Object.keys(store.list).sort((a, b) => store.list[b] - store.list[a]).map(getTitle).filter(x => x && (isVisible(x) || isUpcoming(x)));
 }
 const listBtnInner = on => `${icon(on ? 'check' : 'plus')}${esc(on ? L('In My List', 'මගේ ලැයිස්තුවේ ඇත') : L('My List', 'මගේ ලැයිස්තුව'))}`;
 ACTIONS.toggleList = async el => {
@@ -274,10 +276,25 @@ ACTIONS.toggleList = async el => {
 };
 
 /* Shared card markup */
+/* The age-rating box. "NR" (not rated) says nothing to a viewer, so it is left out until a title has a real rating. */
+const ratingBadge = ti => (ti.rating && ti.rating !== 'NR' ? `<span class="rating">${esc(ti.rating)}</span>` : '');
+
+/* A password box with a button that shows what was typed. */
+const pwLabel = shown => (shown ? L('Hide password', 'මුරපදය සඟවන්න') : L('Show password', 'මුරපදය පෙන්වන්න'));
+const pwInput = (name, attrs) => `<span class="pw-wrap"><input class="input" name="${name}" type="password" ${attrs}><button type="button" class="pw-eye" data-act="togglePw" aria-pressed="false" aria-label="${esc(pwLabel(false))}">${icon('eye')}</button></span>`;
+ACTIONS.togglePw = el => {
+  const box = $('input', el.parentElement), show = box.type === 'password';
+  box.type = show ? 'text' : 'password';
+  el.setAttribute('aria-pressed', show); el.setAttribute('aria-label', pwLabel(show)); el.innerHTML = icon(show ? 'eyeOff' : 'eye');
+};
+
+/* opts.tall: a row where every card is poster-shaped; a title with only a wide picture is cropped to fit and gets its name written on it.
+   opts.drop ('list' or 'progress'): a small cross that takes the card off that row. */
 function cardHTML(ti, opts = {}) {
   const p = opts.progress;
+  const crop = !!opts.tall && !ti.poster && !!ti.wide;
   /* Posters already carry their name, so they get no overlay. Time left moves to a small tag. */
-  const isPoster = !!(ti.poster || ti.wide);
+  const isPoster = !!(ti.poster || ti.wide) && !crop;
   /* The label on a poster is short, so it stays on one line in Sinhala too. It is in two pieces: when the
      phone is set to large text the second piece drops to a new line, instead of the words being cut. */
   const mins = p ? Math.max(1, Math.round((p.dur - p.pos) / 60)) : 0;
@@ -289,10 +306,11 @@ function cardHTML(ti, opts = {}) {
   const overlay = isPoster ? '' : `<span class="card-shade"></span>`;
   const text = isPoster ? '' : `<span class="card-text"><span class="art-title font-${ti.font || 'display'}" style="display:block">${esc(nm(ti))}</span>
     ${p ? `<span class="card-sub">${left}</span>` : ''}</span>`;
-  return `<a class="card ${p ? 'has-progress' : ''}" href="#/title/${ti.id}" data-card="${ti.id}" aria-label="${esc(nm(ti))}">
+  const drop = opts.drop ? `<button class="card-x" data-act="dropCard" data-kind="${opts.drop}" data-id="${ti.id}" aria-label="${esc(opts.drop === 'list' ? L(`Remove ${nm(ti)} from My List`, `${nm(ti)} මගේ ලැයිස්තුවෙන් ඉවත් කරන්න`) : L(`Remove ${nm(ti)} from Continue watching`, `${nm(ti)} දිගටම නරඹන ලැයිස්තුවෙන් ඉවත් කරන්න`))}">${icon('x')}</button>` : '';
+  return `<a class="card ${p ? 'has-progress' : ''}${crop ? ' card-crop' : ''}" href="#/title/${ti.id}" data-card="${ti.id}" aria-label="${esc(nm(ti))}">
     ${art(ti, 'sm', 'tall')}${overlay}${tag}
     ${text}
-    ${p ? `<span class="progress"><i style="width:${pct}%"></i></span>` : ''}</a>`;
+    ${p ? `<span class="progress"><i style="width:${pct}%"></i></span>` : ''}</a>${drop}`;
 }
 
 /* Lays a list out as a portrait grid followed by a landscape grid, never mixed. */

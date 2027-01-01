@@ -94,7 +94,7 @@ function heroSlides(list) {
         <div class="hero-kicker">${ti.isNew ? `<span class="tag-new">${esc(isSeries(ti) ? L('New series', 'නව කතා මාලාව') : ti.cat === 'cinema' ? L('New film', 'නව චිත්‍රපටය') : L('New', 'අලුත්'))}</span>` : esc(catName(ti.cat))}</div>
         <h1 class="hero-name font-${ti.font}">${esc(nm(ti))}</h1>
         <div class="hero-alt">${esc(altNm(ti))}</div>
-        <div class="hero-meta">${ti.year ? `<span>${ti.year}</span>` : ''}<span>${ti.genres.map(genreName).map(esc).join(', ')}</span><span>${isSeries(ti) ? seasonText(ti) : t('minutes', { n: ti.mins })}</span><span class="rating">${esc(ti.rating)}</span><span>${esc(L('Sinhala · English subtitles', 'සිංහල · ඉංග්‍රීසි උපසිරැසි'))}</span></div>
+        <div class="hero-meta">${ti.year ? `<span>${ti.year}</span>` : ''}<span>${ti.genres.map(genreName).map(esc).join(', ')}</span><span>${isSeries(ti) ? seasonText(ti) : t('minutes', { n: ti.mins })}</span>${ratingBadge(ti)}<span class="hero-lang">${esc(L('Sinhala · English subtitles', 'සිංහල · ඉංග්‍රීසි උපසිරැසි'))}</span></div>
         <p class="hero-syn">${esc(synOf(ti))}</p>
         <div class="hero-cta"><a class="btn btn-primary btn-lg" href="${playHref(ti)}">${icon('play')}${esc(playLabel(ti))}</a>
           <a class="btn btn-secondary btn-lg" href="#/title/${ti.id}">${icon('info')}${esc(t('moreInfo'))}</a></div>
@@ -163,13 +163,16 @@ function viewHome() {
   if (!banner.length) banner = visibleTitles().filter(x => x.wide).slice(0, 3);
   if (!banner.length) { app().innerHTML = `<div class="page"><div class="empty"><h2>${esc(L('Nothing here yet', 'තවම කිසිවක් නැත'))}</h2></div></div>`; return; }
   const cont = continueList();
-  const notice = !hasAccess() ? `<div class="notice-bar"><span>${esc(store.sub.trialUsed ? L('Your membership has ended. Choose a plan to keep watching. Trailers are always free.', 'ඔබගේ සාමාජිකත්වය අවසන් වී ඇත. දිගටම නැරඹීමට සැලසුමක් තෝරන්න. පෙරදැක්ම් සැමවිටම නොමිලේ.') : t('trialBar'))}</span><a class="btn btn-primary btn-sm" href="#/plans">${esc(store.sub.trialUsed ? t('subscribeNow') : t('startTrial'))}</a></div>` : '';
+  /* A cancelled membership still plays until its paid days run out: say when, and offer to take the cancellation back. */
+  const ending = hasAccess() && store.sub.status === 'cancelled' && store.sub.periodEnd;
+  const notice = ending ? `<div class="notice-bar"><span>${esc(L(`Your membership ends on ${fmtDate(store.sub.periodEnd)}. Restart it to keep watching after that.`, `ඔබගේ සාමාජිකත්වය ${fmtDate(store.sub.periodEnd)} දින අවසන් වේ. ඉන් පසුවත් නැරඹීමට එය නැවත ආරම්භ කරන්න.`))}</span><button class="btn btn-primary btn-sm" data-act="restart">${esc(t('restart'))}</button></div>`
+    : !hasAccess() ? `<div class="notice-bar"><span>${esc(store.sub.trialUsed ? L('Your membership has ended. Choose a plan to keep watching. Trailers are always free.', 'ඔබගේ සාමාජිකත්වය අවසන් වී ඇත. දිගටම නැරඹීමට සැලසුමක් තෝරන්න. පෙරදැක්ම් සැමවිටම නොමිලේ.') : t('trialBar'))}</span><a class="btn btn-primary btn-sm" href="#/plans">${esc(store.sub.trialUsed ? t('subscribeNow') : t('startTrial'))}</a></div>` : '';
   const trailers = visibleTitles().filter(x => x.trailer);
   const saved = myListTitles();
   app().innerHTML = `${heroSlides(shuffled(banner))}
     <div class="rows">${notice}
-      ${cont.length ? rowHTML(t('rowContinue'), cont.map(x => cardHTML(x.ti, { progress: x.p })).join('')) : ''}
-      ${saved.length ? rowHTML(L('My List', 'මගේ ලැයිස්තුව'), saved.map(x => cardHTML(x, isUpcoming(x) ? { tag: fmtDate(x.releaseAt, { day: 'numeric', month: 'short' }), tagClass: 'soon' } : {})).join(''), 'row-list') : ''}
+      ${cont.length ? rowHTML(t('rowContinue'), cont.map(x => cardHTML(x.ti, { progress: x.p, drop: 'progress' })).join(''), 'row-continue') : ''}
+      ${saved.length ? rowHTML(L('My List', 'මගේ ලැයිස්තුව'), saved.map(x => cardHTML(x, Object.assign({ tall: true, drop: 'list' }, isUpcoming(x) ? { tag: fmtDate(x.releaseAt, { day: 'numeric', month: 'short' }), tagClass: 'soon' } : {}))).join(''), 'row-list') : ''}
       ${trailers.length ? rowHTML(t('rowTrailers'), trailers.map(x => cardHTML(x)).join('')) : ''}
       ${store.admin.rows.map(homeRow).join('')}
     </div>`;
@@ -284,9 +287,9 @@ function viewSearch(q) {
 }
 function searchResultsHTML(q) {
   const tip = esc(t('searchEmpty', { a: 'නිල් කන්ද', b: 'neel kanda' }));
-  if (!q.trim()) return `<p class="search-note">${tip}</p>`;
+  if (!q.trim()) return `<p class="search-note">${tip}</p>${searchIdeas()}`;
   const results = searchTitles(q);
-  if (!results.length) return `<div class="empty"><h2>${esc(t('searchNone', { q, country: countryName(store.country) }))}</h2>${tip}</div>`;
+  if (!results.length) return `<div class="empty"><h2>${esc(t('searchNone', { q, country: countryName(store.country) }))}</h2>${tip}</div>${searchIdeas()}`;
   const top = results[0];
   /* Other matches first, then titles that share a genre with the top result. */
   const shown = new Set(results.map(x => x.id));
@@ -297,7 +300,7 @@ function searchResultsHTML(q) {
   const topBtn = isUpcoming(top) ? `<a class="btn btn-primary btn-lg" href="#/title/${top.id}">${esc(t('moreInfo'))}</a>`
     : `<a class="btn btn-primary btn-lg" href="${playHref(top)}">${esc(prog && !prog.done ? (isSeries(top) ? `${L('Continue', 'දිගටම')} S${prog.s} · E${prog.e}` : L('Continue', 'දිගටම')) : t('play'))}</a>`;
   const topMeta = [isSeries(top) ? seasonText(top) : t('minutes', { n: top.mins }), top.genres.map(genreName).join(', '), L('Sinhala · English subtitles', 'සිංහල · ඉංග්‍රීසි උපසිරැසි')];
-  return `<p class="search-note">${esc(L('Showing results for', 'ප්‍රතිඵල:'))} <b>${esc(q)}</b></p>
+  return `<p class="search-note sr-for">${esc(L('Showing results for', 'ප්‍රතිඵල:'))} <b>${esc(q)}</b></p>
     <div class="chips" role="group" aria-label="${esc(L('Filter', 'පෙරහන'))}"><button class="chip on" data-act="searchFilter" data-c="">${esc(t('all'))} · ${results.length}</button>${cats.map(c => `<button class="chip" data-act="searchFilter" data-c="${c[0]}">${esc(catName(c[0]))} · ${c[1]}</button>`).join('')}</div>
     <div class="top-result" data-cat="${top.cat}"><a class="tr-art" href="#/title/${top.id}" aria-label="${esc(nm(top))}">${art(top, 'lg')}</a>
       <div class="grow"><div class="tp-kicker">${esc(L('Top result', 'ප්‍රධාන ප්‍රතිඵලය'))} · ${esc(catOne(top.cat))}</div>
@@ -305,6 +308,20 @@ function searchResultsHTML(q) {
         <p class="muted">${topMeta.map(esc).join(' · ')}</p></div>${topBtn}</div>
     ${rest.length ? `<h2 class="row-title" style="padding:0">${esc(L('More like this', 'මෙවැනි තවත්'))}</h2><div class="poster-grid" id="search-grid">${rest.map(x => posterCell(x, isUpcoming(x) ? { tag: fmtDate(x.releaseAt, { day: 'numeric', month: 'short' }), tagClass: 'soon' } : {})).join('')}</div>` : ''}`;
 }
+/* Kinds of film to tap, for someone who does not know what to type. */
+function searchIdeas() {
+  const kinds = Array.from(new Set(visibleTitles().flatMap(x => x.genres)));
+  if (!kinds.length) return '';
+  return `<p class="search-note">${esc(L('Or tap a kind of film:', 'නැතහොත් වර්ගයක් තෝරන්න:'))}</p>
+    <div class="chips search-ideas">${kinds.map(g => `<button class="chip" data-act="searchIdea" data-q="${esc(genreName(g))}">${esc(genreName(g))}</button>`).join('')}</div>`;
+}
+ACTIONS.searchIdea = el => {
+  const q = el.dataset.q, box = $('#search-page'), url = `#/search?q=${encodeURIComponent(q)}`;
+  if (box) { box.value = q; box.blur(); } /* no keyboard: the results are what the person wants to see */
+  history.replaceState(null, '', url); renderedHash = url; baseHash = url;
+  $('#search-results').innerHTML = searchResultsHTML(q);
+  window.scrollTo(0, 0);
+};
 ACTIONS.searchFilter = el => {
   $$('.chip', el.parentElement).forEach(c => c.classList.toggle('on', c === el));
   const c = el.dataset.c;
@@ -340,7 +357,8 @@ function viewTitle(id) {
   else if (!blocked && !expired) actions = `<a class="btn btn-primary btn-lg" href="${playHref(ti)}">${icon('play')}${esc(playText)}</a>
     ${hasTrailer ? `<a class="btn btn-quiet btn-lg" href="#/watch/${ti.id}/trailer">${esc(L('Trailer', 'ට්‍රේලරය'))}</a>` : ''}`;
   if (store.user) actions += `<button class="btn btn-ghost btn-lg" data-act="toggleList" data-id="${ti.id}" aria-pressed="${!!store.list[ti.id]}">${listBtnInner(!!store.list[ti.id])}</button>`;
-  actions += `<button class="btn btn-ghost btn-lg" data-act="shareTitle" data-id="${ti.id}">${icon('share')}${esc(L('Share link', 'සබැඳිය බෙදාගන්න'))}</button>`;
+  /* The link leads to the website, which is not open to visitors yet, so the phone app leaves the button out. */
+  if (!ON_DEVICE) actions += `<button class="btn btn-ghost btn-lg" data-act="shareTitle" data-id="${ti.id}">${icon('share')}${esc(L('Share link', 'සබැඳිය බෙදාගන්න'))}</button>`;
   const meta = [ti.year, ti.genres.map(genreName).join(', '), isSeries(ti) ? `${seasonText(ti)} · ${t('minutes', { n: ti.mins })} ${L('episodes', 'කථාංග')}` : t('minutes', { n: ti.mins })].filter(Boolean);
   const startSeason = prog ? prog.s : 1;
   const more = visibleTitles().filter(x => x.cat === ti.cat && x.id !== ti.id && x.poster).slice(0, 7);
@@ -350,7 +368,7 @@ function viewTitle(id) {
     <div class="tp-body">
       <div class="tp-kicker">${esc(catOne(ti.cat))}${ti.isNew ? ` · ${esc(L('New', 'අලුත්'))}` : ''}</div>
       <h1 class="tp-name"><span class="font-${ti.font}">${esc(nm(ti))}</span> <span class="tp-alt">${esc(altNm(ti))}</span></h1>
-      <div class="tp-meta">${meta.map(m => `<span>${esc(m)}</span>`).join('')}<span class="rating">${esc(ti.rating)}</span></div>
+      <div class="tp-meta">${meta.map(m => `<span>${esc(m)}</span>`).join('')}${ratingBadge(ti)}</div>
       ${blocked ? `<div class="block-msg">${icon('globe')}<div><b>${esc(t('notAvailable', { country: countryName(store.country) }))}</b><br>${esc(t('notAvailableBody'))}</div></div>` : ''}
       ${expired ? `<div class="block-msg">${icon('alert')}<div><b>${esc(L('No longer available', 'දැන් ලබාගත නොහැක'))}</b><br>${esc(L('The licence period for this title has ended.', 'මෙම මාතෘකාවේ බලපත්‍ර කාලය අවසන්.'))}</div></div>` : ''}
       ${upcoming ? `<div class="block-msg">${icon('clock')}<div><b>${esc(t('releases', { date: fmtDate(ti.releaseAt) }))}</b></div></div>` : ''}
@@ -393,6 +411,24 @@ function posterCell(x, opts = {}) {
   return `<div class="pcell" data-cat="${x.cat}" data-genres="${x.genres.join(' ')}">${cardHTML(x, opts)}<div class="pcap"><b>${esc(nm(x))}</b><small>${esc(catOne(x.cat))}</small></div></div>`;
 }
 
+/* The cross on a card of the home page: takes the film off My List, or off Continue watching. */
+ACTIONS.dropCard = async el => {
+  const id = el.dataset.id, fromList = el.dataset.kind === 'list', row = el.closest('.row'), card = el.previousElementSibling;
+  const sorry = () => toast(L('Could not save. Please try again.', 'සුරැකීමට නොහැකි විය. නැවත උත්සාහ කරන්න.'));
+  el.disabled = true;
+  if (fromList) {
+    try { await api('mylist', { title_id: id, on: false }); } catch (e) { el.disabled = false; sorry(); return; }
+    delete store.list[id];
+  } else {
+    try { await api('progress', { rows: [], remove: [id] }); } catch (e) { el.disabled = false; sorry(); return; }
+    delete store.progress[id]; delete progressSent[id];
+  }
+  if (card) card.remove();
+  el.remove();
+  if (row && !$('.card', row)) row.remove();
+  toast(fromList ? L('Removed from My List', 'මගේ ලැයිස්තුවෙන් ඉවත් කළා') : L('Removed from Continue watching', 'දිගටම නරඹන ලැයිස්තුවෙන් ඉවත් කළා'));
+};
+
 function titleUrl(id, tags = '') {
   return `${SHARE_BASE}#/title/${id}${tags}`;
 }
@@ -416,7 +452,7 @@ function authShell(inner) {
 function viewLogin() {
   app().innerHTML = authShell(`<h1>${esc(t('signIn'))}</h1><form data-form="login">
     <label class="field"><span>${esc(t('fEmail'))}</span><input class="input" name="email" type="email" required autocomplete="username"></label>
-    <label class="field"><span>${esc(t('fPassword'))}</span><input class="input" name="password" type="password" required autocomplete="current-password"></label>
+    <label class="field"><span>${esc(t('fPassword'))}</span>${pwInput('password', 'required autocomplete="current-password"')}</label>
     <div class="auth-row"><label class="check"><input type="checkbox" name="remember" checked><span>${esc(L('Keep me signed in', 'පුරනය වී සිටින්න'))}</span></label><a class="link" href="#/reset">${esc(t('forgot'))}</a></div>
     <div class="form-err" role="alert"></div>
     <button class="btn btn-primary btn-block">${esc(t('signIn'))}</button></form>
@@ -428,22 +464,24 @@ function viewSignup() {
   app().innerHTML = authShell(`<h1>${esc(t('createAccount'))}</h1><form data-form="signup">
     <label class="field"><span>${esc(t('fName'))}</span><input class="input" name="name" required autocomplete="name"></label>
     <label class="field"><span>${esc(t('fEmail'))}</span><input class="input" name="email" type="email" required value="${esc(email)}" autocomplete="email"></label>
-    <label class="field"><span>${esc(t('fPassword'))}</span><input class="input" name="password" type="password" required minlength="8" autocomplete="new-password"><div class="field-hint">${esc(L('At least 8 characters', 'අවම වශයෙන් අකුරු 8ක්'))}</div></label>
+    <label class="field"><span>${esc(t('fPassword'))}</span>${pwInput('password', 'required minlength="8" autocomplete="new-password"')}<div class="field-hint">${esc(L('At least 8 characters', 'අවම වශයෙන් අකුරු 8ක්'))}</div></label>
     <label class="field"><span>${esc(t('country'))}</span><select class="input" name="country">${Object.keys(COUNTRIES).map(c => `<option value="${c}" ${c === store.country ? 'selected' : ''}>${esc(countryName(c))}</option>`).join('')}</select></label>
     <div class="form-err" role="alert"></div>
     <button class="btn btn-primary btn-block">${esc(t('getStarted'))}</button></form>
     <div class="auth-links">${esc(t('haveAccount'))} <a href="#/login">${esc(t('signIn'))}</a></div>`);
 }
 function viewReset() {
-  app().innerHTML = authShell(`<h1>${esc(t('resetTitle'))}</h1><form data-form="reset">
+  /* The phone app cannot send email, so it says so and does not promise a link. */
+  const note = ON_DEVICE ? `<p class="muted auth-note">${esc(L('This test app keeps your account on this phone and sends no email. Type the email of your account, then choose a new password.', 'මෙම පරීක්ෂණ යෙදුම ඔබගේ ගිණුම මෙම දුරකථනයේ පමණක් තබා ගනී; ඊමේල් නොයවයි. ඔබගේ ගිණුමේ ඊමේල් ලිපිනය ඇතුළත් කර, නව මුරපදයක් තෝරන්න.'))}</p>` : '';
+  app().innerHTML = authShell(`<h1>${esc(t('resetTitle'))}</h1>${note}<form data-form="reset">
     <label class="field"><span>${esc(t('fEmail'))}</span><input class="input" name="email" type="email" required></label>
     <div class="form-err" role="alert"></div>
-    <button class="btn btn-primary btn-block">${esc(t('resetSend'))}</button></form>
+    <button class="btn btn-primary btn-block">${esc(ON_DEVICE ? L('Choose a new password', 'නව මුරපදයක් තෝරන්න') : t('resetSend'))}</button></form>
     <div class="auth-links"><a href="#/login">${esc(t('signIn'))}</a></div>`);
 }
 function viewNewPassword() {
   app().innerHTML = authShell(`<h1>${esc(L('Choose a new password', 'නව මුරපදයක් තෝරන්න'))}</h1><form data-form="newPassword">
-    <label class="field"><span>${esc(t('fPassword'))}</span><input class="input" name="password" type="password" required minlength="8" autocomplete="new-password"><div class="field-hint">${esc(L('At least 8 characters', 'අවම වශයෙන් අකුරු 8ක්'))}</div></label>
+    <label class="field"><span>${esc(t('fPassword'))}</span>${pwInput('password', 'required minlength="8" autocomplete="new-password"')}<div class="field-hint">${esc(L('At least 8 characters', 'අවම වශයෙන් අකුරු 8ක්'))}</div></label>
     <div class="form-err" role="alert"></div>
     <button class="btn btn-primary btn-block">${esc(L('Save password', 'මුරපදය සුරකින්න'))}</button></form>`);
 }

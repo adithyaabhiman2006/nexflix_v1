@@ -180,7 +180,7 @@ function viewAccount() {
         ${s.status !== 'none' ? `<dt>${esc(L('Plan', 'සැලසුම'))}</dt><dd>${esc(t('planName'))}, ${esc(priceNow())} ${esc(t('perMonth'))}</dd>` : ''}
         ${s.status === 'cancelled' && s.cancelReason && CANCEL_REASONS[s.cancelReason] ? `<dt>${esc(L('Reason given', 'ලබා දුන් හේතුව'))}</dt><dd>${esc(L(CANCEL_REASONS[s.cancelReason][0], CANCEL_REASONS[s.cancelReason][1]))}</dd>` : ''}
       </dl>
-      <div class="panel-actions"><button class="btn btn-ghost btn-sm" data-act="editName">${esc(L('Change name', 'නම වෙනස් කරන්න'))}</button><button class="btn btn-ghost btn-sm" data-act="editPassword">${esc(L('Change password', 'මුරපදය වෙනස් කරන්න'))}</button></div></section>`,
+      <div class="panel-actions"><button class="btn btn-ghost btn-sm" data-act="editName">${esc(L('Change name', 'නම වෙනස් කරන්න'))}</button><button class="btn btn-ghost btn-sm" data-act="editPassword">${esc(L('Change password', 'මුරපදය වෙනස් කරන්න'))}</button><button class="btn btn-ghost btn-sm" data-act="askDelete">${esc(L('Delete account', 'ගිණුම මකන්න'))}</button></div></section>`,
     payments: () => `<section class="panel panel-flush"><h2>${esc(t('paymentHistory'))}</h2>
       ${store.payments.length ? `<div class="table-wrap"><table class="tbl tbl-caps pay-table"><thead><tr><th>${esc(L('Date', 'දිනය'))}</th><th>${esc(L('Description', 'විස්තරය'))}</th><th>${esc(L('Paid with', 'ගෙවූ ක්‍රමය'))}</th><th>${esc(L('Amount', 'මුදල'))}</th><th>${esc(L('Reference', 'යොමුව'))}</th></tr></thead>
         <tbody>${store.payments.map(p => `<tr><td data-label="${esc(L('Date', 'දිනය'))}">${esc(fmtDate(p.date))}</td><td data-label="${esc(L('Description', 'විස්තරය'))}"><span>${esc(payDescription(p))}${p.status === 'failed' || p.status === 'pending' ? ` ${pill(PAY_PILL[p.status])}` : ''}</span></td><td data-label="${esc(L('Paid with', 'ගෙවූ ක්‍රමය'))}">${p.status === 'trial' ? '–' : esc(methodLabel(p.method))}</td><td data-label="${esc(L('Amount', 'මුදල'))}">${p.status === 'trial' ? esc(L('Free', 'නොමිලේ')) : esc(money(p.amount, p.currency))}</td><td class="muted" data-label="${esc(L('Reference', 'යොමුව'))}">${esc(p.ref)}</td></tr>`).join('')}</tbody></table></div>`
@@ -253,8 +253,8 @@ FORMS.profileName = async f => {
 };
 ACTIONS.editPassword = () => {
   openModal(`<div class="modal-pad"><h2>${esc(L('Change password', 'මුරපදය වෙනස් කරන්න'))}</h2><form data-form="changePassword">
-    <label class="field"><span>${esc(L('Current password', 'වත්මන් මුරපදය'))}</span><input class="input" name="current" type="password" required autocomplete="current-password"></label>
-    <label class="field"><span>${esc(L('New password', 'නව මුරපදය'))}</span><input class="input" name="password" type="password" required minlength="8" autocomplete="new-password"><div class="field-hint">${esc(L('At least 8 characters', 'අවම වශයෙන් අකුරු 8ක්'))}</div></label>
+    <label class="field"><span>${esc(L('Current password', 'වත්මන් මුරපදය'))}</span>${pwInput('current', 'required autocomplete="current-password"')}</label>
+    <label class="field"><span>${esc(L('New password', 'නව මුරපදය'))}</span>${pwInput('password', 'required minlength="8" autocomplete="new-password"')}<div class="field-hint">${esc(L('At least 8 characters', 'අවම වශයෙන් අකුරු 8ක්'))}</div></label>
     <div class="form-err" role="alert"></div>
     <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="closeModal">${esc(L('Cancel', 'අවලංගු කරන්න'))}</button><button class="btn btn-primary">${esc(L('Save password', 'මුරපදය සුරකින්න'))}</button></div></form></div>`, { size: 'sm', label: L('Change password', 'මුරපදය වෙනස් කරන්න') });
 };
@@ -263,6 +263,26 @@ FORMS.changePassword = async f => {
   try { await api('password', { current: f.current.value, password: f.password.value }); } catch (e) { formBusy(f, false); formErr(f, authMessage(e)); return; }
   closeModal();
   toast(L('Your new password is saved', 'ඔබගේ නව මුරපදය සුරැකිණි'));
+};
+
+/* Deleting the account: the password is asked for again, and the box says plainly what goes. */
+ACTIONS.askDelete = () => {
+  const label = L('Delete account', 'ගිණුම මකන්න');
+  openModal(`<div class="modal-pad"><h2>${esc(label)}?</h2>
+    <p class="muted">${esc(ON_DEVICE
+    ? L('This removes your account, membership, payment history, My List and watch history from this phone. It cannot be undone.', 'මෙයින් ඔබගේ ගිණුම, සාමාජිකත්වය, ගෙවීම් ඉතිහාසය, මගේ ලැයිස්තුව සහ නැරඹූ ඉතිහාසය මෙම දුරකථනයෙන් ඉවත් වේ. එය ආපසු හැරවිය නොහැක.')
+    : L('This removes your account, membership, payment history, My List and watch history. It cannot be undone.', 'මෙයින් ඔබගේ ගිණුම, සාමාජිකත්වය, ගෙවීම් ඉතිහාසය, මගේ ලැයිස්තුව සහ නැරඹූ ඉතිහාසය ඉවත් වේ. එය ආපසු හැරවිය නොහැක.'))}</p>
+    <form data-form="deleteAccount"><label class="field"><span>${esc(L('Your password', 'ඔබගේ මුරපදය'))}</span>${pwInput('password', 'required autocomplete="current-password"')}</label>
+    <div class="form-err" role="alert"></div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="closeModal">${esc(L('Keep account', 'ගිණුම තබා ගන්න'))}</button><button class="btn btn-danger">${esc(label)}</button></div></form></div>`, { size: 'sm', label });
+};
+FORMS.deleteAccount = async f => {
+  formBusy(f, true);
+  try { await api('account/delete', { password: f.password.value }); } catch (e) { formBusy(f, false); formErr(f, authMessage(e)); return; }
+  closeModal();
+  clearAccount();
+  go('#/welcome');
+  toast(L('Your account is deleted', 'ඔබගේ ගිණුම මකා දමන ලදී'));
 };
 
 ACTIONS.askCancel = () => {
@@ -284,7 +304,7 @@ ACTIONS.restart = async () => {
   if (!r) return;
   await refreshAccount();
   if (!r.ok) { go('#/plans'); return; }
-  viewAccount(); toast(L('Welcome back', 'ආයුබෝවන්'));
+  route(true); toast(L('Welcome back', 'ආයුබෝවන්'));
 };
 ACTIONS.askVoucher = () => {
   if (store.country !== 'LK') { toast(L('Vouchers are for viewers in Sri Lanka', 'වවුචර් ශ්‍රී ලංකාවේ නරඹන්නන් සඳහා')); return; }

@@ -6,6 +6,10 @@ const QUALITIES = () => [
   ['auto', L('Auto', 'ස්වයංක්‍රීය')], ['1080', '1080p'], ['720', '720p'], ['480', '480p'],
   ['saver', L('Data saver', 'දත්ත ඉතිරිය')],
 ];
+/* Playback speeds. A saved value that is not one of these plays at the usual speed. */
+const SPEEDS = [0.75, 1, 1.25, 1.5];
+const speedNow = () => (SPEEDS.includes(store.speed) ? store.speed : 1);
+const speedName = v => (v === 1 ? L('Normal', 'සාමාන්‍ය') : `${v}×`);
 const fmtTime = s => {
   s = Math.max(0, Math.floor(s));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -161,7 +165,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   const tick = setInterval(() => {
     if (!playing) return;
     if (clip) { pos = clip.currentTime; paint(); return; } /* the video itself says when it has ended */
-    pos += 0.25;
+    pos += 0.25 * speedNow();
     if (pos >= dur) { pos = dur; paint(); clearInterval(tick); finish(); return; }
     if (dur - pos <= 15 && !trailer) renderNextPrompt();
     paint(); persist(false);
@@ -179,7 +183,9 @@ function startPlayer(ti, { trailer, s, e, ep }) {
       slot.innerHTML = `<div class="p-panel p-panel-3">
         <div><h4>${esc(L('Audio', 'හඬ'))}</h4>${opt('audio', 'si', L('Sinhala', 'සිංහල'), true)}</div>
         <div><h4>${esc(L('Subtitles', 'උපසිරැසි'))}</h4>${[['off', L('Off', 'අක්‍රිය')], ['si', 'සිංහල'], ['en', 'English']].map(o => opt('sub', o[0], o[1], store.subLang === o[0])).join('')}</div>
+        <div><h4>${esc(L('Speed', 'වේගය'))}</h4>${SPEEDS.map(v => opt('speed', v, speedName(v), speedNow() === v)).join('')}</div>
         <div><h4>${esc(L('Quality', 'ගුණත්වය'))}</h4>${QUALITIES().map(o => opt('q', o[0], o[1], store.quality === o[0])).join('')}</div></div>`;
+      $$('[data-speed]', slot).forEach(b => { b.onclick = () => { store.speed = Number(b.dataset.speed); save(); if (clip) clip.playbackRate = speedNow(); close(); toast(`${L('Speed', 'වේගය')}: ${speedName(speedNow())}`); }; });
       $$('[data-sub]', slot).forEach(b => { b.onclick = () => { store.subLang = b.dataset.sub; save(); close(); paint(); }; });
       $$('[data-q]', slot).forEach(b => { b.onclick = () => { store.quality = b.dataset.q; save(); close(); toast(`${L('Quality', 'ගුණත්වය')}: ${b.textContent.replace('✓ ', '')}`); }; });
     } else {
@@ -190,7 +196,29 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   }
 
   playBtn.onclick = () => setPlaying(!playing);
-  $('.stage', root).onclick = () => { if (ready) setPlaying(!playing); };
+  /* Taps on the picture. A mouse click plays or pauses at once. A finger is different: when the buttons are
+     hidden the first tap only brings them back, and two quick taps jump 10 seconds (left half back, right half ahead). */
+  let touchAt = 0, touchWasIdle = false, lastTap = 0, tapTimer = null;
+  function skipNote(ahead) {
+    $$('.p-skip', root).forEach(n => n.remove());
+    root.insertAdjacentHTML('beforeend', `<div class="p-skip ${ahead ? 'r' : 'l'}" aria-hidden="true">${ahead ? '+10' : '−10'}</div>`);
+    const note = root.lastElementChild;
+    setTimeout(() => note.remove(), 650);
+  }
+  $('.stage', root).onclick = ev => {
+    if (!ready) return;
+    const now = Date.now();
+    if (now - touchAt > 700) { setPlaying(!playing); return; }
+    if (tapTimer && now - lastTap < 320) {
+      clearTimeout(tapTimer); tapTimer = null;
+      const box = root.getBoundingClientRect(), ahead = ev.clientX > box.left + box.width / 2;
+      seek(pos + (ahead ? 10 : -10)); skipNote(ahead); wake();
+      return;
+    }
+    const wasIdle = touchWasIdle;
+    lastTap = now;
+    tapTimer = setTimeout(() => { tapTimer = null; if (!wasIdle) setPlaying(!playing); }, 300);
+  };
   center.style.pointerEvents = 'none';
   $('#p-back').onclick = () => seek(pos - 10);
   $('#p-fwd').onclick = () => seek(pos + 10);
@@ -217,7 +245,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
     else if (k === 'c') { store.subLang = store.subLang === 'off' ? 'si' : store.subLang === 'si' ? 'en' : 'off'; save(); paint(); toast(`${L('Subtitles', 'උපසිරැසි')}: ${store.subLang}`); }
   };
   root.addEventListener('mousemove', onMove);
-  root.addEventListener('touchstart', onMove, { passive: true });
+  root.addEventListener('touchstart', () => { touchAt = Date.now(); touchWasIdle = root.classList.contains('idle'); wake(); }, { passive: true });
   window.addEventListener('keydown', onKey);
   /* In the phone app, playback stops when the app is put away. */
   const onHide = () => { if (document.hidden && playing && ON_DEVICE) setPlaying(false); };
@@ -232,6 +260,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
     video.className = 'trailer-video on';
     video.playsInline = true;
     video.preload = 'auto';
+    video.defaultPlaybackRate = speedNow(); video.playbackRate = speedNow();
     /* Each handler checks clip because events can still arrive after the page has moved on. */
     video.addEventListener('loadedmetadata', () => { if (clip && isFinite(video.duration)) { dur = video.duration; paint(); } });
     video.addEventListener('canplay', () => {
@@ -251,7 +280,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   root.focus();
 
   CLEAN.push(() => {
-    clearInterval(tick); clearTimeout(idleTimer); clearTimeout(startTimer);
+    clearInterval(tick); clearTimeout(idleTimer); clearTimeout(startTimer); clearTimeout(tapTimer);
     window.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onHide);
     if (clip) { const video = clip; clip = null; stopVideo(video); }

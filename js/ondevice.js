@@ -174,6 +174,18 @@ const DEVICE_ROUTES = {
     return { ok: true };
   } },
 
+  /* Deleting the account asks for the password again. Everything kept for that member goes with it. */
+  'POST account/delete': { auth: true, fn: async ({ d, body, user }) => {
+    deviceLimit(d, 'delete:' + user.id, 10, 15 * 60000);
+    if (!(await deviceCheckPassword(String(body.password || ''), user.password_hash))) deviceFail(400, 'bad_password', 'That password is wrong.');
+    d.users = d.users.filter(u => u.id !== user.id);
+    [d.subs, d.progress, d.lists, d.voucherFails, d.vouchersUsed].forEach(kept => { delete kept[user.id]; });
+    d.payments = d.payments.filter(p => p.user_id !== user.id);
+    d.resets = d.resets.filter(r => r.user_id !== user.id);
+    deviceSignOut();
+    return { ok: true };
+  } },
+
   /* My List: `on` saves the title, anything else takes it off. */
   'POST mylist': { auth: true, fn: ({ d, body, user }) => {
     const id = typeof body.title_id === 'string' ? body.title_id : '';
@@ -196,6 +208,8 @@ const DEVICE_ROUTES = {
       const id = deviceStr(r.title_id, 100);
       if (id) mine[id] = { title_id: id, season: n(r.season) || 1, episode: n(r.episode) || 1, pos: n(r.pos), dur: n(r.dur), done: !!r.done, updated_at: n(r.updated_at) || Date.now() };
     });
+    /* `remove` takes titles off Continue watching. */
+    (Array.isArray(body.remove) ? body.remove.slice(0, 100) : []).forEach(id => { delete mine[deviceStr(id, 100)]; });
     return { ok: true };
   } },
 

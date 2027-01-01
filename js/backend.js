@@ -125,6 +125,8 @@ function authMessage(error) {
   if (c === 'weak_password') return L('Please use at least 8 characters.', 'අවම වශයෙන් අකුරු 8ක් භාවිත කරන්න.');
   if (c === 'bad_email') return L('Please enter a real email address.', 'නිවැරදි ඊමේල් ලිපිනයක් ඇතුළත් කරන්න.');
   if (c === 'bad_current') return L('Your current password is wrong.', 'ඔබගේ වත්මන් මුරපදය වැරදියි.');
+  if (c === 'bad_password') return L('That password is wrong.', 'එම මුරපදය වැරදියි.');
+  if (c === 'admin_account') return L('An admin account cannot be deleted here.', 'පරිපාලක ගිණුමක් මෙතැනින් මැකිය නොහැක.');
   if (c === 'bad_name') return L('Enter your name.', 'ඔබගේ නම ඇතුළත් කරන්න.');
   if (c === 'bad_token') return L('This reset link has expired or was already used. Ask for a new one.', 'මෙම සබැඳිය කල් ඉකුත් වී ඇත. අලුත් එකක් ඉල්ලන්න.');
   if (error instanceof TypeError) return L('Could not reach the server. Is the Nexflix window still open?', 'සේවාදායකයට සම්බන්ධ විය නොහැක.');
