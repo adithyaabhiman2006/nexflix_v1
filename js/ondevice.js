@@ -20,7 +20,7 @@ function deviceLoad() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(DEVICE_KEY)); } catch (e) { /* starts empty */ }
   return Object.assign({
-    users: [], subs: {}, payments: [], progress: {}, lists: {}, hits: {}, voucherFails: {}, vouchersUsed: {}, resets: [], nextPayment: 1,
+    users: [], subs: {}, payments: [], progress: {}, lists: {}, likes: {}, hits: {}, voucherFails: {}, vouchersUsed: {}, resets: [], nextPayment: 1,
     settings: { overrides: {}, custom_titles: [], share_links: [], banner: DEFAULT_BANNER.slice(), row_order: DEFAULT_ROWS.slice() },
   }, saved && typeof saved === 'object' ? saved : {});
 }
@@ -93,9 +93,16 @@ function deviceAccount(d, u) {
       .map(p => ({ created_at: p.created_at, method: p.method, amount: p.amount, currency: p.currency, status: p.status, ref: p.ref })),
     progress: Object.values(d.progress[u.id] || {}),
     list: Object.entries(d.lists[u.id] || {}).map(([title_id, added_at]) => ({ title_id, added_at })),
+    likes: Object.entries(d.likes[u.id] || {}).map(([title_id, liked_at]) => ({ title_id, liked_at })),
   };
 }
-const devicePasswordOk = pw => pw.length >= 8 && pw.length <= 200;
+/* A new password must be 8 characters or more, and not one of the first guesses anyone would try. (The same list is in server/server.js.) */
+const DEVICE_EASY_PASSWORDS = ['password', 'password1', 'password12', 'password123', 'passw0rd', '12345678', '123456789', '1234567890', '87654321', '11223344', 'qwertyui', 'qwertyuiop', 'qwerty123', 'abcdefgh', 'abcd1234', '1q2w3e4r', 'iloveyou', 'letmein1', 'welcome1', 'nexflix1', 'nexflix123', 'srilanka', 'srilanka1'];
+function deviceCheckNewPassword(pw) {
+  if (pw.length < 8 || pw.length > 200) deviceFail(400, 'weak_password', 'Use at least 8 characters.');
+  const plain = pw.toLowerCase().replace(/\s+/g, '');
+  if (!plain || /^(.)\1*$/.test(plain) || DEVICE_EASY_PASSWORDS.includes(plain)) deviceFail(400, 'easy_password', 'That password is too easy to guess.');
+}
 const deviceCountry = c => typeof c === 'string' && Object.prototype.hasOwnProperty.call(COUNTRIES, c);
 
 /* The same addresses as the server's, without "/api/". `auth` needs a signed-in member. */
@@ -107,7 +114,7 @@ const DEVICE_ROUTES = {
     const email = deviceStr(body.email).toLowerCase(), name = deviceStr(body.name, 80), password = typeof body.password === 'string' ? body.password : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) deviceFail(400, 'bad_email', 'Please enter a real email address.');
     if (!name) deviceFail(400, 'bad_name', 'Please enter your name.');
-    if (!devicePasswordOk(password)) deviceFail(400, 'weak_password', 'Use at least 8 characters.');
+    deviceCheckNewPassword(password);
     if (d.users.some(u => u.email === email)) deviceFail(409, 'exists', 'An account with this email already exists.');
     const u = { id: deviceUuid(), email, name, country: deviceCountry(body.country) ? body.country : 'LK', role: 'viewer', password_hash: await deviceHashPassword(password), created_at: Date.now() };
     d.users.push(u);
@@ -140,7 +147,7 @@ const DEVICE_ROUTES = {
 
   'POST reset-password': { fn: async ({ d, body }) => {
     const password = typeof body.password === 'string' ? body.password : '';
-    if (!devicePasswordOk(password)) deviceFail(400, 'weak_password', 'Use at least 8 characters.');
+    deviceCheckNewPassword(password);
     const r = d.resets.find(x => x.token === deviceStr(body.token, 100) && x.expires > Date.now());
     const u = r && d.users.find(x => x.id === r.user_id);
     if (!u) deviceFail(400, 'bad_token', 'This reset link has expired or was already used. Ask for a new one.');
@@ -167,7 +174,7 @@ const DEVICE_ROUTES = {
   'POST password': { auth: true, fn: async ({ d, body, user }) => {
     deviceLimit(d, 'password:' + user.id, 10, 15 * 60000);
     const password = typeof body.password === 'string' ? body.password : '';
-    if (!devicePasswordOk(password)) deviceFail(400, 'weak_password', 'Use at least 8 characters.');
+    deviceCheckNewPassword(password);
     if (!(await deviceCheckPassword(String(body.current || ''), user.password_hash))) deviceFail(400, 'bad_current', 'Your current password is wrong.');
     user.password_hash = await deviceHashPassword(password);
     d.resets = d.resets.filter(x => x.user_id !== user.id);
@@ -179,10 +186,22 @@ const DEVICE_ROUTES = {
     deviceLimit(d, 'delete:' + user.id, 10, 15 * 60000);
     if (!(await deviceCheckPassword(String(body.password || ''), user.password_hash))) deviceFail(400, 'bad_password', 'That password is wrong.');
     d.users = d.users.filter(u => u.id !== user.id);
-    [d.subs, d.progress, d.lists, d.voucherFails, d.vouchersUsed].forEach(kept => { delete kept[user.id]; });
+    [d.subs, d.progress, d.lists, d.likes, d.voucherFails, d.vouchersUsed].forEach(kept => { delete kept[user.id]; });
     d.payments = d.payments.filter(p => p.user_id !== user.id);
     d.resets = d.resets.filter(r => r.user_id !== user.id);
     deviceSignOut();
+    return { ok: true };
+  } },
+
+  /* Likes: `on` marks the title as liked, anything else takes the like back. */
+  'POST like': { auth: true, fn: ({ d, body, user }) => {
+    const id = typeof body.title_id === 'string' ? body.title_id : '';
+    if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(id)) deviceFail(400, 'bad_title', 'That title cannot be liked.');
+    const mine = d.likes[user.id] || (d.likes[user.id] = {});
+    if (body.on === true) {
+      if (!mine[id] && Object.keys(mine).length >= 500) deviceFail(400, 'list_full', 'You have liked too many titles.');
+      mine[id] = mine[id] || Date.now();
+    } else delete mine[id];
     return { ok: true };
   } },
 

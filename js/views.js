@@ -283,11 +283,28 @@ function viewSearch(q) {
   const box = $('#search-page');
   box.focus(); box.setSelectionRange(box.value.length, box.value.length);
   document.body.classList.add('on-search');
-  CLEAN.push(() => document.body.classList.remove('on-search'));
+  searchNow = q;
+  CLEAN.push(() => { document.body.classList.remove('on-search'); rememberSearch(searchNow); searchNow = ''; });
 }
+/* The last five searches that found something, newest first. They stay on this device until sign-out. */
+let searchNow = '';
+const recentSearches = () => (Array.isArray(store.searches) ? store.searches.filter(x => typeof x === 'string' && x).slice(0, 5) : []);
+function rememberSearch(q) {
+  q = String(q || '').trim().replace(/\s+/g, ' ');
+  if (q.length < 2 || q.length > 60 || !store.user || !searchTitles(q).length) return;
+  store.searches = [q].concat(recentSearches().filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 5);
+  save();
+}
+function searchRecent() {
+  const list = recentSearches();
+  if (!list.length) return '';
+  return `<p class="search-note search-recent-head">${esc(L('Recent searches', 'මෑත සෙවීම්'))} <button type="button" class="link" data-act="clearSearches">${esc(L('Clear', 'මකන්න'))}</button></p>
+    <div class="chips search-ideas">${list.map(q => `<button class="chip" data-act="searchIdea" data-recent data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>`;
+}
+ACTIONS.clearSearches = () => { store.searches = []; save(); const box = $('#search-results'); if (box) box.innerHTML = searchResultsHTML(''); };
 function searchResultsHTML(q) {
   const tip = esc(t('searchEmpty', { a: 'නිල් කන්ද', b: 'neel kanda' }));
-  if (!q.trim()) return `<p class="search-note">${tip}</p>${searchIdeas()}`;
+  if (!q.trim()) return `<p class="search-note">${tip}</p>${searchRecent()}${searchIdeas()}`;
   const results = searchTitles(q);
   if (!results.length) return `<div class="empty"><h2>${esc(t('searchNone', { q, country: countryName(store.country) }))}</h2>${tip}</div>${searchIdeas()}`;
   const top = results[0];
@@ -318,7 +335,7 @@ function searchIdeas() {
 ACTIONS.searchIdea = el => {
   const q = el.dataset.q, box = $('#search-page'), url = `#/search?q=${encodeURIComponent(q)}`;
   if (box) { box.value = q; box.blur(); } /* no keyboard: the results are what the person wants to see */
-  history.replaceState(null, '', url); renderedHash = url; baseHash = url;
+  history.replaceState(null, '', url); renderedHash = url; baseHash = url; searchNow = q;
   $('#search-results').innerHTML = searchResultsHTML(q);
   window.scrollTo(0, 0);
 };
@@ -336,7 +353,7 @@ document.addEventListener('input', e => {
   searchTimer = setTimeout(() => {
     const url = `#/search?q=${encodeURIComponent(v.trim())}`;
     if (/^#\/search/.test(location.hash) && $('#search-results')) {
-      history.replaceState(null, '', url); renderedHash = url; baseHash = url;
+      history.replaceState(null, '', url); renderedHash = url; baseHash = url; searchNow = v;
       $('#search-results').innerHTML = searchResultsHTML(v);
       if (!fromPage) { const box = $('#search-page'); if (box) box.value = v; }
     } else if (v.trim()) go(url);
@@ -357,6 +374,7 @@ function viewTitle(id) {
   else if (!blocked && !expired) actions = `<a class="btn btn-primary btn-lg" href="${playHref(ti)}">${icon('play')}${esc(playText)}</a>
     ${hasTrailer ? `<a class="btn btn-quiet btn-lg" href="#/watch/${ti.id}/trailer">${esc(L('Trailer', 'ට්‍රේලරය'))}</a>` : ''}`;
   if (store.user) actions += `<button class="btn btn-ghost btn-lg" data-act="toggleList" data-id="${ti.id}" aria-pressed="${!!store.list[ti.id]}">${listBtnInner(!!store.list[ti.id])}</button>`;
+  if (store.user) actions += `<button class="btn btn-ghost btn-lg" data-act="toggleLike" data-id="${ti.id}" aria-pressed="${!!store.likes[ti.id]}">${likeBtnInner(!!store.likes[ti.id])}</button>`;
   /* The link leads to the website, which is not open to visitors yet, so the phone app leaves the button out. */
   if (!ON_DEVICE) actions += `<button class="btn btn-ghost btn-lg" data-act="shareTitle" data-id="${ti.id}">${icon('share')}${esc(L('Share link', 'සබැඳිය බෙදාගන්න'))}</button>`;
   const meta = [ti.year, ti.genres.map(genreName).join(', '), isSeries(ti) ? `${seasonText(ti)} · ${t('minutes', { n: ti.mins })} ${L('episodes', 'කථාංග')}` : t('minutes', { n: ti.mins })].filter(Boolean);
@@ -415,6 +433,7 @@ function posterCell(x, opts = {}) {
 ACTIONS.dropCard = async el => {
   const id = el.dataset.id, fromList = el.dataset.kind === 'list', row = el.closest('.row'), card = el.previousElementSibling;
   const sorry = () => toast(L('Could not save. Please try again.', 'සුරැකීමට නොහැකි විය. නැවත උත්සාහ කරන්න.'));
+  const was = fromList ? store.list[id] : Object.assign({}, store.progress[id]);
   el.disabled = true;
   if (fromList) {
     try { await api('mylist', { title_id: id, on: false }); } catch (e) { el.disabled = false; sorry(); return; }
@@ -426,7 +445,18 @@ ACTIONS.dropCard = async el => {
   if (card) card.remove();
   el.remove();
   if (row && !$('.card', row)) row.remove();
-  toast(fromList ? L('Removed from My List', 'මගේ ලැයිස්තුවෙන් ඉවත් කළා') : L('Removed from Continue watching', 'දිගටම නරඹන ලැයිස්තුවෙන් ඉවත් කළා'));
+  /* A wrong tap can be taken back for a few seconds. */
+  const undo = async () => {
+    try {
+      if (fromList) { await api('mylist', { title_id: id, on: true }); store.list[id] = was || Date.now(); }
+      else {
+        await api('progress', { rows: [{ title_id: id, season: was.s, episode: was.e, pos: was.pos, dur: was.dur, done: !!was.done, updated_at: was.ts || Date.now() }] });
+        store.progress[id] = was; progressSent[id] = JSON.stringify(was);
+      }
+    } catch (e) { sorry(); return; }
+    if (/^#\/?$/.test(location.hash)) { const y = window.scrollY; route(true); window.scrollTo(0, y); }
+  };
+  toast(fromList ? L('Removed from My List', 'මගේ ලැයිස්තුවෙන් ඉවත් කළා') : L('Removed from Continue watching', 'දිගටම නරඹන ලැයිස්තුවෙන් ඉවත් කළා'), { label: L('Undo', 'ආපසු ගන්න'), fn: undo });
 };
 
 function titleUrl(id, tags = '') {
@@ -534,23 +564,56 @@ FORMS.newPassword = async f => {
 };
 
 /* Simple pages */
+/* Help and policy pages. This is a test version, and the pages say so in plain words. */
 const INFO = {
   about: ['ftAbout', 'Nexflix brings Sri Lankan programmes and Sinhala-dubbed entertainment to viewers in Sri Lanka, Sri Lankans abroad and anyone interested in Sri Lanka.',
     'Nexflix ශ්‍රී ලංකාවේ නරඹන්නන්ට, විදෙස්ගත ශ්‍රී ලාංකිකයන්ට සහ ශ්‍රී ලංකාව ගැන උනන්දුවක් දක්වන ඕනෑම කෙනෙකුට ශ්‍රී ලාංකේය වැඩසටහන් සහ සිංහල හඬකැවූ විනෝදාස්වාදය ගෙන එයි.'],
-  help: ['ftHelp', 'Help articles will be published here.', 'උදව් ලිපි මෙහි පළ කෙරේ.'],
-  contact: ['ftContact', 'General support, billing support and copyright complaints will each have a named contact and a reply-time promise.',
-    'සාමාන්‍ය සහාය, ගෙවීම් සහාය සහ ප්‍රකාශන හිමිකම් පැමිණිලි යන එක් එක් කටයුත්තට නම් කළ සම්බන්ධතාවක් සහ පිළිතුරු දෙන කාලය පිළිබඳ පොරොන්දුවක් ලැබේ.'],
-  terms: ['ftTerms', 'Placeholder. Terms of service need review by a lawyer before launch.', 'තාවකාලික පෙළකි. සේවා නියමයන් දියත් කිරීමට පෙර නීතිඥයෙකු විසින් සමාලෝචනය කළ යුතුය.'],
-  privacy: ['ftPrivacy', 'Placeholder. The privacy policy needs review by a lawyer before launch.', 'තාවකාලික පෙළකි. පෞද්ගලිකත්ව ප්‍රතිපත්තිය දියත් කිරීමට පෙර නීතිඥයෙකු විසින් සමාලෝචනය කළ යුතුය.'],
-  cookies: ['ftCookies', 'Placeholder. A cookie policy with a consent banner applies to UK and EU viewers.', 'තාවකාලික පෙළකි. එක්සත් රාජධානියේ සහ යුරෝපා සංගමයේ නරඹන්නන්ට, කැමැත්ත විමසන දැන්වීමක් සහිත කුකී ප්‍රතිපත්තියක් අදාළ වේ.'],
-  refunds: ['ftRefund', 'Placeholder. The refund and cancellation policy needs review by a lawyer before launch.', 'තාවකාලික පෙළකි. මුදල් ආපසු දීම සහ අවලංගු කිරීමේ ප්‍රතිපත්තිය දියත් කිරීමට පෙර නීතිඥයෙකු විසින් සමාලෝචනය කළ යුතුය.'],
-  copyright: ['ftCopyright', 'Placeholder. Copyright owners will be able to send takedown requests here.', 'තාවකාලික පෙළකි. ප්‍රකාශන හිමිකම් හිමියන්ට ඉවත් කිරීමේ ඉල්ලීම් මෙතැනින් යැවිය හැකි වේ.'],
-  ratings: ['ftRatings', 'Titles are rated PG, 12+ or 15+. Rating rules and parental guidance will be published here.', 'මාතෘකා PG, 12+ හෝ 15+ ලෙස ශ්‍රේණිගත කෙරේ. ශ්‍රේණිගත කිරීමේ නීති සහ දෙමාපිය මඟපෙන්වීම මෙහි පළ කෙරේ.'],
+  help: ['ftHelp', 'Short answers about using Nexflix.', 'Nexflix භාවිතය ගැන කෙටි පිළිතුරු.'],
+  contact: ['ftContact', 'This is a test version of Nexflix, so there is no support desk yet. Support, billing and copyright contacts will be listed here before the service opens.',
+    'මෙය Nexflix හි පරීක්ෂණ සංස්කරණයකි; එබැවින් තවම සහාය කවුළුවක් නැත. සේවාව ආරම්භ වීමට පෙර සහාය, ගෙවීම් සහ ප්‍රකාශන හිමිකම් සම්බන්ධතා මෙහි දක්වනු ලැබේ.'],
+  terms: ['ftTerms', 'This is a test version of Nexflix. Nothing you do here costs money. The full terms of service will be published here before the service opens.',
+    'මෙය Nexflix හි පරීක්ෂණ සංස්කරණයකි. මෙහි ඔබ කරන කිසිවකට මුදල් අය නොකෙරේ. සේවාව ආරම්භ වීමට පෙර සම්පූර්ණ සේවා නියමයන් මෙහි පළ කෙරේ.'],
+  privacy: ON_DEVICE
+    ? ['ftPrivacy', 'This test app keeps your account, your list and what you watched on this phone only. It has no access to the internet and sends nothing to us. The full privacy policy will be published here before the service opens.',
+      'මෙම පරීක්ෂණ යෙදුම ඔබගේ ගිණුම, ලැයිස්තුව සහ නැරඹූ දේ මෙම දුරකථනයේ පමණක් තබා ගනී. එයට අන්තර්ජාල ප්‍රවේශයක් නැත; අප වෙත කිසිවක් නොයවයි. සේවාව ආරම්භ වීමට පෙර සම්පූර්ණ පෞද්ගලිකත්ව ප්‍රතිපත්තිය මෙහි පළ කෙරේ.']
+    : ['ftPrivacy', 'This is a test version of Nexflix. The full privacy policy will be published here before the service opens.',
+      'මෙය Nexflix හි පරීක්ෂණ සංස්කරණයකි. සේවාව ආරම්භ වීමට පෙර සම්පූර්ණ පෞද්ගලිකත්ව ප්‍රතිපත්තිය මෙහි පළ කෙරේ.'],
+  cookies: ['ftCookies', 'Viewers in the UK and the EU are asked before any optional cookies are used. The full cookie policy will be published here before the service opens.',
+    'එක්සත් රාජධානියේ සහ යුරෝපා සංගමයේ නරඹන්නන්ගෙන්, අත්‍යවශ්‍ය නොවන කුකීස් භාවිතයට පෙර කැමැත්ත විමසනු ලැබේ. සේවාව ආරම්භ වීමට පෙර සම්පූර්ණ කුකී ප්‍රතිපත්තිය මෙහි පළ කෙරේ.'],
+  refunds: ['ftRefund', 'This is a test version: no real money is taken, so there is nothing to refund. You can cancel at any time in Account. The full refund and cancellation policy will be published here before the service opens.',
+    'මෙය පරීක්ෂණ සංස්කරණයකි: සැබෑ මුදල් අය නොකෙරෙන බැවින් ආපසු දීමට කිසිවක් නැත. ‘ගිණුම’ තුළින් ඕනෑම වේලාවක අවලංගු කළ හැක. සේවාව ආරම්භ වීමට පෙර සම්පූර්ණ ප්‍රතිපත්තිය මෙහි පළ කෙරේ.'],
+  copyright: ['ftCopyright', 'Copyright owners will be able to send takedown requests here once the service opens.', 'සේවාව ආරම්භ වූ පසු ප්‍රකාශන හිමිකම් හිමියන්ට ඉවත් කිරීමේ ඉල්ලීම් මෙතැනින් යැවිය හැකි වේ.'],
+  ratings: ['ftRatings', 'The films here do not carry age ratings yet. Ratings and parental guidance will be published here before the service opens.', 'මෙහි ඇති චිත්‍රපටවලට තවම වයස් ශ්‍රේණිගත කිරීම් නැත. සේවාව ආරම්භ වීමට පෙර ශ්‍රේණිගත කිරීම් සහ දෙමාපිය මඟපෙන්වීම මෙහි පළ කෙරේ.'],
 };
+/* The Help page: the questions a new viewer asks, each with a short answer. */
+const helpItems = () => [
+  [L('How do I watch something?', 'යමක් නරඹන්නේ කෙසේද?'),
+    L('Tap a film or teledrama, then tap Play. In this test version the films are samples: the player works, but the real video has not been added yet. The trailers are real video.', 'චිත්‍රපටයක් හෝ ටෙලි නාට්‍යයක් තට්ටු කර, ‘නරඹන්න’ තට්ටු කරන්න. මෙම පරීක්ෂණ සංස්කරණයේ චිත්‍රපට ආදර්ශන පමණි: වාදකය ක්‍රියා කරයි, නමුත් සැබෑ වීඩියෝව තවම එක් කර නැත. පෙරදැක්ම සැබෑ වීඩියෝ වේ.')],
+  [L('How do I keep a film for later?', 'චිත්‍රපටයක් පසුවට තබා ගන්නේ කෙසේද?'),
+    L('Tap My List on its page. It then shows in the My List row on Home. The cross on a card takes it off again.', 'එහි පිටුවේ ‘මගේ ලැයිස්තුව’ තට්ටු කරන්න. එවිට එය මුල් පිටුවේ ‘මගේ ලැයිස්තුව’ පේළියේ පෙන්වයි. කාඩ්පතේ ඇති කතිරයෙන් එය නැවත ඉවත් කළ හැක.')],
+  [L('How do I go on from where I stopped?', 'නැවැත්වූ තැනින් දිගටම නරඹන්නේ කෙසේද?'),
+    L('Home has a Continue watching row. Tap the card and the film starts where you left it.', 'මුල් පිටුවේ ‘දිගටම නරඹන්න’ පේළියක් ඇත. කාඩ්පත තට්ටු කළ විට ඔබ නැවැත්වූ තැනින් ආරම්භ වේ.')],
+  [L('How do I skip ahead or back?', 'ඉදිරියට හෝ ආපසු යන්නේ කෙසේද?'),
+    L('Double tap the right side of the picture to jump 10 seconds ahead. Double tap the left side to jump 10 seconds back.', 'තත්පර 10ක් ඉදිරියට යාමට පින්තූරයේ දකුණු පැත්ත දෙවරක් තට්ටු කරන්න. ආපසු යාමට වම් පැත්ත දෙවරක් තට්ටු කරන්න.')],
+  [L('How do I change the subtitles, speed or quality?', 'උපසිරැසි, වේගය හෝ ගුණත්වය වෙනස් කරන්නේ කෙසේද?'),
+    L('While watching, tap the subtitles button at the bottom right. The same menu has the sleep timer. The lock at the top stops stray touches.', 'නරඹන අතරතුර, පහළ දකුණේ ඇති උපසිරැසි බොත්තම තට්ටු කරන්න. නින්දේ ටයිමරයද එම මෙනුවේම ඇත. ඉහළ ඇති අගුල අහම්බෙන් වන ස්පර්ශ නවත්වයි.')],
+  [L('How do I change the language or the colours?', 'භාෂාව හෝ වර්ණ වෙනස් කරන්නේ කෙසේද?'),
+    L('Open Account, then Settings.', '‘ගිණුම’ විවෘත කර, ‘සැකසුම්’ තෝරන්න.')],
+  [L('I forgot my password.', 'මගේ මුරපදය අමතකයි.'),
+    ON_DEVICE ? L('On the sign-in page, tap Forgot password. This test app keeps your account on this phone and sends no email: type the email of your account, then choose a new password.', 'පුරනය වීමේ පිටුවේ ‘මුරපදය අමතකද?’ තට්ටු කරන්න. මෙම පරීක්ෂණ යෙදුම ඔබගේ ගිණුම මෙම දුරකථනයේ පමණක් තබා ගනී; ඊමේල් නොයවයි: ගිණුමේ ඊමේල් ලිපිනය ඇතුළත් කර, නව මුරපදයක් තෝරන්න.')
+      : L('On the sign-in page, tap Forgot password and follow the steps.', 'පුරනය වීමේ පිටුවේ ‘මුරපදය අමතකද?’ තට්ටු කර, පියවර අනුගමනය කරන්න.')],
+  [L('Will I be charged?', 'මගෙන් මුදල් අය කෙරේද?'),
+    L('No. This is a test version and no real money is taken.', 'නැත. මෙය පරීක්ෂණ සංස්කරණයකි; සැබෑ මුදල් අය නොකෙරේ.')],
+  [L('How do I cancel?', 'අවලංගු කරන්නේ කෙසේද?'),
+    L('Open Account, then tap Cancel membership. You can keep watching until the day shown there.', '‘ගිණුම’ විවෘත කර, ‘සාමාජිකත්වය අවලංගු කරන්න’ තට්ටු කරන්න. එහි පෙන්වන දිනය දක්වා ඔබට නැරඹිය හැක.')],
+  [L('How do I delete my account?', 'මගේ ගිණුම මකන්නේ කෙසේද?'),
+    L('Open Account and tap Delete account. It asks for your password first.', '‘ගිණුම’ විවෘත කර, ‘ගිණුම මකන්න’ තට්ටු කරන්න. එය පළමුව ඔබගේ මුරපදය අසයි.')],
+];
 function viewInfo(page) {
   const p = INFO[page];
-  if (!p) return viewNotFound();
-  app().innerHTML = `<div class="page page-narrow"><h1 class="page-title">${esc(t(p[0]))}</h1><p class="page-sub" style="font-size:18px">${esc(L(p[1], p[2]))}</p></div>`;
+  if (!p || (ON_DEVICE && page === 'cookies')) return viewNotFound(); /* the app keeps no cookies */
+  const body = page === 'help' ? `<div class="help-list">${helpItems().map(x => `<section class="help-item"><h2 class="help-q">${esc(x[0])}</h2><p>${esc(x[1])}</p></section>`).join('')}</div>` : '';
+  app().innerHTML = `<div class="page page-narrow"><h1 class="page-title">${esc(t(p[0]))}</h1><p class="page-sub" style="font-size:18px">${esc(L(p[1], p[2]))}</p>${body}</div>`;
 }
 function viewNotFound() {
   app().innerHTML = `<div class="page err-page"><div class="err-num" aria-hidden="true">404</div>

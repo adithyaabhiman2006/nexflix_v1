@@ -156,6 +156,8 @@ const ACCOUNT_TABS = [
   ['payments', ['Payment history', 'ගෙවීම් ඉතිහාසය']], ['screens', ['Screens in use', 'භාවිතයේ ඇති තිර']],
   ['voucher', ['Redeem voucher', 'වවුචරය භාවිත කරන්න']], ['help', ['Help & policies', 'උදව් සහ ප්‍රතිපත්ති']],
 ];
+/* The app runs on one phone, so a list of other screens has nothing to show there. */
+const accountTabs = () => ACCOUNT_TABS.filter(x => !(ON_DEVICE && x[0] === 'screens'));
 function payDescription(p) {
   if (p.status === 'trial') return L('Free trial, 7 days', 'නොමිලේ අත්හදා බැලීම, දින 7');
   if (p.method === 'voucher') return L('Voucher, 1 month', 'වවුචරය, මාස 1');
@@ -164,7 +166,7 @@ function payDescription(p) {
 function viewAccount() {
   const u = store.user, s = store.sub;
   const tab = new URLSearchParams(location.hash.split('?')[1] || '').get('tab');
-  const cur = ACCOUNT_TABS.some(x => x[0] === tab) ? tab : 'membership';
+  const cur = accountTabs().some(x => x[0] === tab) ? tab : 'membership';
   const st = STATUS_PILL[s.status] || STATUS_PILL.none;
   const dateLabel = s.status === 'trial' ? L('First payment', 'පළමු ගෙවීම') : s.status === 'cancelled' ? L('Access ends', 'ප්‍රවේශය අවසන් වන්නේ') : s.status === 'expired' ? L('Ended', 'අවසන් වූයේ') : L('Next payment', 'ඊළඟ ගෙවීම');
   const summaryLine = s.status === 'none' ? L('Choose a plan to start watching.', 'නැරඹීම ඇරඹීමට සැලසුමක් තෝරන්න.')
@@ -200,6 +202,7 @@ function viewAccount() {
       <label class="field"><span>${esc(t('language'))}</span><select class="input" data-change="setLang"><option value="en" ${store.lang === 'en' ? 'selected' : ''}>English</option><option value="si" ${store.lang === 'si' ? 'selected' : ''}>සිංහල</option></select></label>
       <label class="field"><span>${esc(L('Subtitles', 'උපසිරැසි'))}</span><select class="input" data-change="setSubs"><option value="si" ${store.subLang === 'si' ? 'selected' : ''}>සිංහල</option><option value="en" ${store.subLang === 'en' ? 'selected' : ''}>English</option><option value="off" ${store.subLang === 'off' ? 'selected' : ''}>${esc(L('Off', 'අක්‍රිය'))}</option></select></label>
       <label class="field"><span>${esc(L('Video quality', 'වීඩියෝ ගුණත්වය'))}</span><select class="input" data-change="setQuality">${QUALITIES().map(q => `<option value="${q[0]}" ${store.quality === q[0] ? 'selected' : ''}>${esc(q[1])}</option>`).join('')}</select></label>
+      <label class="field"><span>${esc(L('Next episode', 'ඊළඟ කථාංගය'))}</span><select class="input" data-change="setAutoNext"><option value="on" ${store.autoNext !== false ? 'selected' : ''}>${esc(L('Plays by itself', 'ස්වයංක්‍රීයව වාදනය වේ'))}</option><option value="off" ${store.autoNext === false ? 'selected' : ''}>${esc(L('Waits for my tap', 'මා තට්ටු කරන තෙක් රැඳේ'))}</option></select></label>
       <label class="field"><span>${esc(L('Theme', 'තේමාව'))}</span><select class="input" data-change="setTheme"><option value="dark" ${store.theme === 'dark' ? 'selected' : ''}>${esc(t('themeDark'))}</option><option value="light" ${store.theme === 'light' ? 'selected' : ''}>${esc(t('themeLight'))}</option></select></label>
     </div>
       <div class="field bright"><span id="bg-label">${esc(L('Background brightness', 'පසුබිම් දීප්තිය'))}</span>
@@ -211,11 +214,11 @@ function viewAccount() {
         <label class="field"><span>${esc(L('Voucher code', 'වවුචර් කේතය'))}</span><input class="input" name="code" required placeholder="NXF-XXXX-XXXX-XXXX" autocomplete="off" style="text-transform:uppercase"><div class="field-hint">${esc(L('Each code works once and adds the time printed on it.', 'එක් කේතයක් එක් වරක් පමණි. එහි සඳහන් කාලය එකතු කරයි.'))}</div></label>
         <div class="form-err" role="alert"></div><button class="btn btn-primary">${esc(t('redeem'))}</button></form>`}</section>`,
     help: () => `<section class="panel"><h2>${esc(L('Help & policies', 'උදව් සහ ප්‍රතිපත්ති'))}</h2>
-      <ul class="link-list">${[['about', 'ftAbout'], ['help', 'ftHelp'], ['contact', 'ftContact'], ['terms', 'ftTerms'], ['privacy', 'ftPrivacy'], ['refunds', 'ftRefund'], ['cookies', 'ftCookies'], ['copyright', 'ftCopyright'], ['ratings', 'ftRatings']].map(x => `<li><a href="#/info/${x[0]}">${esc(t(x[1]))}${icon('right')}</a></li>`).join('')}</ul></section>`,
+      <ul class="link-list">${[['about', 'ftAbout'], ['help', 'ftHelp'], ['contact', 'ftContact'], ['terms', 'ftTerms'], ['privacy', 'ftPrivacy'], ['refunds', 'ftRefund'], ['cookies', 'ftCookies'], ['copyright', 'ftCopyright'], ['ratings', 'ftRatings']].filter(x => !(ON_DEVICE && x[0] === 'cookies')).map(x => `<li><a href="#/info/${x[0]}">${esc(t(x[1]))}${icon('right')}</a></li>`).join('')}</ul></section>`,
   };
   app().innerHTML = `<div class="page acct-page">
     <aside class="acct-side"><h1 class="page-title">${esc(t('account'))}</h1>
-      <nav class="acct-nav" aria-label="${esc(t('account'))}">${ACCOUNT_TABS.map(x => `<a href="#/account?tab=${x[0]}" class="${x[0] === cur ? 'on' : ''}" ${x[0] === cur ? 'aria-current="page"' : ''}>${esc(L(x[1][0], x[1][1]))}</a>`).join('')}</nav></aside>
+      <nav class="acct-nav" aria-label="${esc(t('account'))}">${accountTabs().map(x => `<a href="#/account?tab=${x[0]}" class="${x[0] === cur ? 'on' : ''}" ${x[0] === cur ? 'aria-current="page"' : ''}>${esc(L(x[1][0], x[1][1]))}</a>`).join('')}</nav></aside>
     <div class="acct-main">
       <section class="acct-summary"><div class="grow"><h2>${s.status === 'none' ? esc(L(st[1][0], st[1][1])) : `${esc(t('planName'))} ${esc(L('plan', 'සැලසුම'))} <span class="st st-${st[0] || 'none'}">· ${esc(L(st[1][0], st[1][1]))}</span>`}</h2><p>${esc(summaryLine)}</p></div><div class="acts">${actions}</div></section>
       ${sections[cur]()}
@@ -226,6 +229,7 @@ function viewAccount() {
 }
 CHANGES.setSubs = el => { store.subLang = el.value; save(); };
 CHANGES.setQuality = el => { store.quality = el.value; save(); };
+CHANGES.setAutoNext = el => { store.autoNext = el.value !== 'off'; save(); };
 ACTIONS.simStream = () => {
   const pool = [['Living room TV', 'Kandy', 'tv'], ['Office laptop', 'London', 'laptop'], ['Tablet', 'Dubai', 'phone']];
   const idle = store.otherStreams.find(d => !d.streaming);

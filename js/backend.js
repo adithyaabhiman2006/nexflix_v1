@@ -37,8 +37,10 @@ let progressSent = {};
 function clearAccount() {
   store.user = null;
   store.sub = { status: 'none', trialUsed: false };
-  store.payments = []; store.progress = {}; store.otherStreams = []; store.list = {};
+  store.payments = []; store.progress = {}; store.otherStreams = []; store.list = {}; store.likes = {};
   progressSent = {};
+  /* The recent searches belong to whoever was signed in. */
+  if (!Array.isArray(store.searches) || store.searches.length) { store.searches = []; save(); }
 }
 
 /* Puts an account from the server into the page's memory. */
@@ -50,6 +52,7 @@ function applyAccount(a) {
   store.sub = subFromRow(a.sub);
   store.payments = (a.payments || []).map(r => ({ date: r.created_at, method: r.method, amount: Number(r.amount), currency: r.currency, status: r.status, ref: r.ref }));
   store.list = Object.fromEntries((a.list || []).map(r => [r.title_id, r.added_at]));
+  store.likes = Object.fromEntries((a.likes || []).map(r => [r.title_id, r.liked_at]));
   store.progress = {}; progressSent = {};
   (a.progress || []).forEach(r => {
     store.progress[r.title_id] = { s: r.season, e: r.episode, pos: r.pos, dur: r.dur, ts: r.updated_at, done: r.done };
@@ -125,6 +128,7 @@ function authMessage(error) {
   if (c === 'weak_password') return L('Please use at least 8 characters.', 'අවම වශයෙන් අකුරු 8ක් භාවිත කරන්න.');
   if (c === 'bad_email') return L('Please enter a real email address.', 'නිවැරදි ඊමේල් ලිපිනයක් ඇතුළත් කරන්න.');
   if (c === 'bad_current') return L('Your current password is wrong.', 'ඔබගේ වත්මන් මුරපදය වැරදියි.');
+  if (c === 'easy_password') return L('That password is too easy to guess. Try three or four words together.', 'එම මුරපදය අනුමාන කිරීම ඉතා පහසුයි. වචන තුන හතරක් එකට යොදන්න.');
   if (c === 'bad_password') return L('That password is wrong.', 'එම මුරපදය වැරදියි.');
   if (c === 'admin_account') return L('An admin account cannot be deleted here.', 'පරිපාලක ගිණුමක් මෙතැනින් මැකිය නොහැක.');
   if (c === 'bad_name') return L('Enter your name.', 'ඔබගේ නම ඇතුළත් කරන්න.');

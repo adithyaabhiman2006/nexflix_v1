@@ -10,6 +10,19 @@ const QUALITIES = () => [
 const SPEEDS = [0.75, 1, 1.25, 1.5];
 const speedNow = () => (SPEEDS.includes(store.speed) ? store.speed : 1);
 const speedName = v => (v === 1 ? L('Normal', 'සාමාන්‍ය') : `${v}×`);
+/* Sleep timer: playback pauses when this moment comes. It is kept outside the player, so it carries on into the next episode. */
+const SLEEPS = [0, 15, 30, 60];
+let sleepAt = 0, sleepMins = 0;
+const sleepNow = () => (sleepAt > Date.now() ? sleepMins : 0);
+const sleepName = m => (m ? L(`${m} min`, `මිනි. ${m}`) : L('Off', 'අක්‍රිය'));
+/* The phone's Back button asks this first: a locked player answers yes and shows its Unlock button. */
+let playerLockedBack = () => false;
+/* Three other films to offer when one ends: the closest in kind first, and not ones already finished. */
+function watchNext(ti) {
+  return visibleTitles().filter(x => x.id !== ti.id && x.poster)
+    .map(x => [x, x.genres.filter(g => ti.genres.includes(g)).length + (x.cat === ti.cat ? 0.5 : 0) - (store.progress[x.id] && store.progress[x.id].done ? 2 : 0)])
+    .sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+}
 const fmtTime = s => {
   s = Math.max(0, Math.floor(s));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -47,6 +60,7 @@ function viewWatch(id, seg1, seg2) {
       <a class="p-btn" href="${back}" data-act="back" aria-label="${esc(L('Back', 'ආපසු'))}">${icon('back')}</a>
       <div class="p-title">${esc(heading)}<small>${esc([altNm(ti), sub].filter(Boolean).join(' · '))}</small></div>
       <span class="demo-tag">${esc(ON_DEVICE ? L('Sample only. The real video has not been added yet.', 'ආදර්ශනයක් පමණි. සැබෑ වීඩියෝව තවම එක් කර නැත.') : L('Demo playback, no video file', 'ආදර්ශන වාදනය, වීඩියෝ ගොනුවක් නැත'))}</span>
+      <button class="p-btn" id="p-lock" aria-label="${esc(L('Lock the screen', 'තිරය අගුළු දමන්න'))}">${icon('lock')}</button>
     </div>
     <div class="p-center" id="p-center"></div>
     <div class="p-bottom">
@@ -59,14 +73,15 @@ function viewWatch(id, seg1, seg2) {
         <span class="p-clock" id="p-clock">0:00 / 0:00</span><span class="spacer"></span>
         ${nextEpisode(ti, s, e) && !trailer ? `<button class="p-btn" id="p-next-btn" aria-label="${esc(L('Next episode', 'ඊළඟ කථාංගය'))}">${icon('next')}</button>` : ''}
         ${ep ? `<button class="p-btn" id="p-eps" aria-label="${esc(t('episodes'))}">${icon('list')}</button>` : ''}
-        <button class="p-btn" id="p-settings" aria-label="${esc(L('Subtitles and quality', 'උපසිරැසි සහ ගුණත්වය'))}">${icon('subs')}</button>
+        <button class="p-btn" id="p-settings" aria-label="${esc(L('Subtitles, speed and quality', 'උපසිරැසි, වේගය සහ ගුණත්වය'))}">${icon('subs')}<i class="p-badge" id="p-speed-badge" hidden></i></button>
         <button class="p-btn" id="p-full" aria-label="${esc(L('Full screen', 'සම්පූර්ණ තිරය'))}">${icon('full')}</button>
       </div>
     </div>
     <div id="p-panel-slot"></div><div id="p-next-slot"></div>
+    <button class="p-unlock" id="p-unlock" hidden>${icon('unlock')}<span>${esc(L('Unlock', 'අගුළු හරින්න'))}</span></button>
     ${block ? `<div class="p-block"><div>${block}</div></div>` : ''}
   </div>`;
-  if (block) { $('.p-bottom').style.display = 'none'; $('.demo-tag').remove(); return; }
+  if (block) { $('.p-bottom').style.display = 'none'; $('.demo-tag').remove(); $('#p-lock').remove(); return; }
   startPlayer(ti, { trailer, s, e, ep });
 }
 
@@ -88,7 +103,8 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   let dur = trailer ? 90 : (ep ? ep.mins : ti.mins) * 60;
   const saved = store.progress[ti.id];
   let pos = !trailer && saved && !saved.done && saved.s === s && saved.e === e ? Math.min(saved.pos, dur - 5) : 0;
-  let playing = false, ready = false, muted = false, nextDismissed = false, lastSave = 0, idleTimer;
+  let playing = false, ready = false, muted = false, nextDismissed = false, lastSave = 0, idleTimer, locked = false, unlockTimer;
+  const autoNext = () => store.autoNext !== false; /* Settings can make the next episode wait for a tap */
   const nxt = !trailer ? nextEpisode(ti, s, e) : null;
   /* The real video, when this is a trailer that has one. Set back to null if the file can't be played. */
   let clip = trailer && ti.trailer ? document.createElement('video') : null;
@@ -138,6 +154,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   }
   function finish() {
     setPlaying(false);
+    setLocked(false);
     if (trailer) {
       const can = hasAccess() && isVisible(ti);
       root.insertAdjacentHTML('beforeend', `<div class="p-block"><div><h2>${esc(nm(ti))}</h2><p>${esc(synOf(ti))}</p><div class="acts">
@@ -145,14 +162,32 @@ function startPlayer(ti, { trailer, s, e, ep }) {
         <a class="btn btn-ghost" href="${store.user ? '#/' : '#/welcome'}">${esc(t('backHome'))}</a></div></div></div>`);
       return;
     }
-    if (nxt) return goNext();
+    if (nxt && autoNext()) return goNext();
+    if (nxt) {
+      /* The next episode waits for a tap. Continue watching already points at it. */
+      store.progress[ti.id] = { s: nxt.s, e: nxt.e, pos: 0, dur: 60, ts: Date.now(), done: false };
+      save();
+      root.insertAdjacentHTML('beforeend', `<div class="p-block"><div><h2>${esc(L('Episode finished', 'කථාංගය අවසන්'))}</h2><p>${esc(L('Next', 'ඊළඟට'))}: ${esc(t('season', { n: nxt.s }))}, ${esc(t('episode', { n: nxt.e }))}</p>
+        <div class="acts"><button class="btn btn-primary" id="p-next-ep">${icon('play')}${esc(L('Next episode', 'ඊළඟ කථාංගය'))}</button><a class="btn btn-ghost" href="#/title/${ti.id}">${esc(t('episodes'))}</a></div></div></div>`);
+      $('#p-next-ep').onclick = goNext;
+      return;
+    }
     store.progress[ti.id] = { s, e, pos: dur, dur, ts: Date.now(), done: true };
     save();
-    root.insertAdjacentHTML('beforeend', `<div class="p-block"><div><h2>${esc(L('Finished', 'අවසන්'))}</h2><p>${esc(nm(ti))}</p><div class="acts"><a class="btn btn-primary" href="#/">${esc(t('backHome'))}</a></div></div></div>`);
+    /* The end of a film: watch it again, or pick one of three others. */
+    const more = watchNext(ti);
+    root.insertAdjacentHTML('beforeend', `<div class="p-block p-end"><div><h2>${esc(L('Finished', 'අවසන්'))}</h2><p>${esc(nm(ti))}</p>
+      ${more.length ? `<h3 class="p-more-title">${esc(L('Watch next', 'මීළඟට නරඹන්න'))}</h3><div class="p-more">${more.map(x => `<a href="#/title/${x.id}" aria-label="${esc(nm(x))}">${art(x, 'sm', 'tall')}</a>`).join('')}</div>` : ''}
+      <div class="acts"><button class="btn btn-primary" id="p-again">${icon('play')}${esc(L('Watch again', 'නැවත නරඹන්න'))}</button><a class="btn btn-ghost" href="#/">${esc(t('backHome'))}</a></div></div></div>`);
+    $('#p-again').onclick = () => {
+      store.progress[ti.id] = { s: 1, e: 1, pos: 0, dur: 60, ts: Date.now(), done: false };
+      save();
+      if (isSeries(ti) && (s !== 1 || e !== 1)) swap(`#/watch/${ti.id}/1/1`); else route(true);
+    };
   }
   function renderNextPrompt() {
     const slot = $('#p-next-slot');
-    if (!nxt || nextDismissed) { slot.innerHTML = ''; return; }
+    if (!nxt || nextDismissed || !autoNext()) { slot.innerHTML = ''; return; }
     const left = Math.ceil(dur - pos);
     const n = $('#p-next-count');
     if (n) { n.textContent = left; return; }
@@ -163,6 +198,10 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   }
 
   const tick = setInterval(() => {
+    if (sleepAt && Date.now() >= sleepAt) {
+      sleepAt = 0; sleepMins = 0;
+      if (playing) { setPlaying(false); toast(L('Sleep timer: paused', 'නින්දේ ටයිමරය: නවත්වන ලදී')); }
+    }
     if (!playing) return;
     if (clip) { pos = clip.currentTime; paint(); return; } /* the video itself says when it has ended */
     pos += 0.25 * speedNow();
@@ -178,14 +217,19 @@ function startPlayer(ti, { trailer, s, e, ep }) {
     slot.dataset.kind = kind;
     $('#p-settings').classList.toggle('on', kind === 'settings');
     if (kind === 'settings') {
-      /* Audio, subtitles and quality side by side. A tick marks each current choice. */
-      const opt = (attr, val, label, on) => `<button data-${attr}="${val}" class="${on ? 'sel' : ''}" aria-pressed="${on}">${on ? '✓ ' : ''}${esc(label)}</button>`;
+      /* Each kind of choice is a short row of buttons, so the whole menu fits a small or sideways phone. A tick marks each current choice. */
+      const opt = (attr, val, label, on) => `<button data-${attr}="${val}" class="${on ? 'sel' : ''}" aria-pressed="${on}">${on ? '<i class="tick">✓ </i>' : ''}${esc(label)}</button>`;
       slot.innerHTML = `<div class="p-panel p-panel-3">
-        <div><h4>${esc(L('Audio', 'හඬ'))}</h4>${opt('audio', 'si', L('Sinhala', 'සිංහල'), true)}</div>
-        <div><h4>${esc(L('Subtitles', 'උපසිරැසි'))}</h4>${[['off', L('Off', 'අක්‍රිය')], ['si', 'සිංහල'], ['en', 'English']].map(o => opt('sub', o[0], o[1], store.subLang === o[0])).join('')}</div>
-        <div><h4>${esc(L('Speed', 'වේගය'))}</h4>${SPEEDS.map(v => opt('speed', v, speedName(v), speedNow() === v)).join('')}</div>
-        <div><h4>${esc(L('Quality', 'ගුණත්වය'))}</h4>${QUALITIES().map(o => opt('q', o[0], o[1], store.quality === o[0])).join('')}</div></div>`;
-      $$('[data-speed]', slot).forEach(b => { b.onclick = () => { store.speed = Number(b.dataset.speed); save(); if (clip) clip.playbackRate = speedNow(); close(); toast(`${L('Speed', 'වේගය')}: ${speedName(speedNow())}`); }; });
+        <div class="pp-audio"><h4>${esc(L('Audio', 'හඬ'))}</h4>${opt('audio', 'si', L('Sinhala', 'සිංහල'), true)}</div>
+        <div class="pp-subs"><h4>${esc(L('Subtitles', 'උපසිරැසි'))}</h4>${[['off', L('Off', 'අක්‍රිය')], ['si', 'සිංහල'], ['en', 'English']].map(o => opt('sub', o[0], o[1], store.subLang === o[0])).join('')}</div>
+        <div class="pp-speed"><h4>${esc(L('Speed', 'වේගය'))}</h4>${SPEEDS.map(v => opt('speed', v, speedName(v), speedNow() === v)).join('')}</div>
+        <div class="pp-sleep"><h4>${esc(L('Sleep timer', 'නින්දේ ටයිමරය'))}</h4>${SLEEPS.map(m => opt('sleep', m, sleepName(m), sleepNow() === m)).join('')}</div>
+        <div class="pp-quality"><h4>${esc(L('Quality', 'ගුණත්වය'))}</h4>${QUALITIES().map(o => opt('q', o[0], o[1], store.quality === o[0])).join('')}</div></div>`;
+      /* Should a phone still be too small for it, a shade at the bottom shows there is more to scroll to. */
+      const panel = slot.firstElementChild;
+      panel.classList.toggle('more', panel.scrollHeight > panel.clientHeight + 2);
+      $$('[data-speed]', slot).forEach(b => { b.onclick = () => { store.speed = Number(b.dataset.speed); save(); if (clip) clip.playbackRate = speedNow(); paintSpeed(); close(); toast(`${L('Speed', 'වේගය')}: ${speedName(speedNow())}`); }; });
+      $$('[data-sleep]', slot).forEach(b => { b.onclick = () => { sleepMins = Number(b.dataset.sleep); sleepAt = sleepMins ? Date.now() + sleepMins * 60000 : 0; close(); toast(`${L('Sleep timer', 'නින්දේ ටයිමරය')}: ${sleepName(sleepMins)}`); }; });
       $$('[data-sub]', slot).forEach(b => { b.onclick = () => { store.subLang = b.dataset.sub; save(); close(); paint(); }; });
       $$('[data-q]', slot).forEach(b => { b.onclick = () => { store.quality = b.dataset.q; save(); close(); toast(`${L('Quality', 'ගුණත්වය')}: ${b.textContent.replace('✓ ', '')}`); }; });
     } else {
@@ -195,6 +239,23 @@ function startPlayer(ti, { trailer, s, e, ep }) {
     }
   }
 
+  /* The speed is written on the menu button whenever it is not the usual one. */
+  function paintSpeed() { const b = $('#p-speed-badge'), v = speedNow(); b.hidden = v === 1; b.textContent = v === 1 ? '' : `${v}×`; }
+  paintSpeed();
+  /* Lock: nothing on the screen answers a touch except the Unlock button, which any touch brings up for a moment. */
+  const unlockBtn = $('#p-unlock');
+  function showUnlock() { root.classList.add('unlock-hint'); clearTimeout(unlockTimer); unlockTimer = setTimeout(() => root.classList.remove('unlock-hint'), 3000); }
+  function setLocked(v) {
+    if (locked === v) return;
+    locked = v;
+    root.classList.toggle('locked', v);
+    unlockBtn.hidden = !v;
+    if (v) { closePlayerPanel(); showUnlock(); } else { clearTimeout(unlockTimer); root.classList.remove('unlock-hint'); wake(); }
+  }
+  $('#p-lock').onclick = () => setLocked(true);
+  unlockBtn.onclick = ev => { ev.stopPropagation(); setLocked(false); };
+  root.addEventListener('click', ev => { if (locked && !ev.target.closest('#p-unlock, .p-block')) showUnlock(); });
+  playerLockedBack = () => { if (!locked || !root.isConnected) return false; showUnlock(); return true; };
   playBtn.onclick = () => setPlaying(!playing);
   /* Taps on the picture. A mouse click plays or pauses at once. A finger is different: when the buttons are
      hidden the first tap only brings them back, and two quick taps jump 10 seconds (left half back, right half ahead). */
@@ -206,7 +267,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
     setTimeout(() => note.remove(), 650);
   }
   $('.stage', root).onclick = ev => {
-    if (!ready) return;
+    if (!ready || locked) return;
     const now = Date.now();
     if (now - touchAt > 700) { setPlaying(!playing); return; }
     if (tapTimer && now - lastTap < 320) {
@@ -236,6 +297,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   const onMove = () => wake();
   const onKey = ev => {
     if (ev.target.tagName === 'INPUT' && ev.target.type !== 'range') return;
+    if (locked) return;
     const k = ev.key.toLowerCase();
     if (k === ' ' || k === 'k') { ev.preventDefault(); if (ready) setPlaying(!playing); }
     else if (k === 'arrowleft') { ev.preventDefault(); seek(pos - 10); wake(); }
@@ -280,7 +342,8 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   root.focus();
 
   CLEAN.push(() => {
-    clearInterval(tick); clearTimeout(idleTimer); clearTimeout(startTimer); clearTimeout(tapTimer);
+    clearInterval(tick); clearTimeout(idleTimer); clearTimeout(startTimer); clearTimeout(tapTimer); clearTimeout(unlockTimer);
+    playerLockedBack = () => false;
     window.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onHide);
     if (clip) { const video = clip; clip = null; stopVideo(video); }

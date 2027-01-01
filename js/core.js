@@ -2,7 +2,7 @@
 
 const STORE_KEY = 'nexflix.prefs.v1';
 /* Only these preferences stay in the browser. Accounts, membership and progress live in the database. */
-const PREF_KEYS = ['lang', 'theme', 'country', 'subLang', 'quality', 'speed', 'cookieChoice', 'bgLevel'];
+const PREF_KEYS = ['lang', 'theme', 'country', 'subLang', 'quality', 'speed', 'autoNext', 'searches', 'cookieChoice', 'bgLevel'];
 const DEFAULT_BANNER = ['pravegaya', 'maya-3d', 'vijayaba-kollaya', 'the-wife'];
 const DEFAULT_ROWS = ['new', 'trending', 'teledrama', 'cinema', 'dubbed', 'programme', 'soon'];
 const STREAM_LIMIT = 2;
@@ -15,6 +15,9 @@ const store = Object.assign({
   sub: { status: 'none', trialUsed: false },
   payments: [], progress: {}, otherStreams: [],
   list: {}, /* My List: title id -> when it was saved */
+  likes: {}, /* liked titles: title id -> when */
+  autoNext: true, /* the next episode starts by itself */
+  searches: [], /* the last few searches on this device, newest first */
   subLang: 'si', quality: 'auto', cookieChoice: null,
   speed: 1, /* playback speed chosen in the player */
   bgLevel: 50, /* background brightness, 0 darkest to 100 lightest; 50 is the design's own shade */
@@ -58,6 +61,9 @@ const ICON_PATHS = {
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>',
+  thumb: '<path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zm0 0 4-8a2.5 2.5 0 0 1 2.5 2.5V9h5a2 2 0 0 1 2 2.3l-1.1 7A2 2 0 0 1 17.4 20H7"/>',
   eyeOff: '<path d="M3 3l18 18M10.7 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.4 17.4 0 0 1-3.1 4M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7c1.6 0 3.1-.4 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   share: '<circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="m8.4 10.8 7.2-3.6M8.4 13.2l7.2 3.6"/>',
   film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 9.5h5M3 14.5h5M16 9.5h5M16 14.5h5"/>',
@@ -275,6 +281,16 @@ ACTIONS.toggleList = async el => {
   toast(on ? L('Added to My List', 'මගේ ලැයිස්තුවට එක් කළා') : L('Removed from My List', 'මගේ ලැයිස්තුවෙන් ඉවත් කළා'));
 };
 
+/* Likes: a thumbs-up on a film's page, remembered with the account. */
+const likeBtnInner = on => `${icon('thumb')}${esc(on ? L('Liked', 'කැමති කළා') : L('Like', 'කැමතියි'))}`;
+ACTIONS.toggleLike = async el => {
+  const id = el.dataset.id, on = !store.likes[id];
+  const show = v => { if (v) store.likes[id] = Date.now(); else delete store.likes[id]; if (el.isConnected) { el.innerHTML = likeBtnInner(v); el.setAttribute('aria-pressed', v); } };
+  show(on);
+  try { await api('like', { title_id: id, on }); }
+  catch (e) { show(!on); toast(L('Could not save. Please try again.', 'සුරැකීමට නොහැකි විය. නැවත උත්සාහ කරන්න.')); }
+};
+
 /* Shared card markup */
 /* The age-rating box. "NR" (not rated) says nothing to a viewer, so it is left out until a title has a real rating. */
 const ratingBadge = ti => (ti.rating && ti.rating !== 'NR' ? `<span class="rating">${esc(ti.rating)}</span>` : '');
@@ -321,13 +337,25 @@ function shapeGrids(list, cell, cls = '') {
 
 /* Toast and modal */
 let toastTimer;
-function toast(msg) {
+/* `act` ({ label, fn }) adds one button to the message, such as Undo. Such a message stays longer. */
+let toastAct = null;
+function toast(msg, act) {
   const el = $('#toast');
-  el.textContent = msg; el.hidden = false; el.classList.remove('out');
+  toastAct = act && act.fn ? act.fn : null;
+  if (toastAct) el.innerHTML = `<span>${esc(msg)}</span><button type="button" data-act="toastAct">${esc(act.label)}</button>`;
+  else el.textContent = msg;
+  el.classList.toggle('has-act', !!toastAct);
+  el.hidden = false; el.classList.remove('out');
   clearTimeout(toastTimer);
   /* It sinks away over a moment, then is taken off the page. */
-  toastTimer = setTimeout(() => { el.classList.add('out'); toastTimer = setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, 220); }, 2800);
+  toastTimer = setTimeout(() => { el.classList.add('out'); toastTimer = setTimeout(() => { el.hidden = true; el.classList.remove('out'); toastAct = null; }, 220); }, toastAct ? 6000 : 2800);
 }
+ACTIONS.toastAct = () => {
+  const fn = toastAct; toastAct = null;
+  clearTimeout(toastTimer);
+  const el = $('#toast'); el.hidden = true; el.classList.remove('out');
+  if (fn) fn();
+};
 const calmMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 let modalReturnFocus = null, modalOnClose = null;
 function openModal(html, { size = '', label = '', onClose = null } = {}) {
@@ -518,7 +546,16 @@ function renderCookie() {
 }
 ACTIONS.cookie = el => { store.cookieChoice = el.dataset.v; save(); renderCookie(); };
 ACTIONS.toggleMenu = () => { const m = $('#user-menu'); if (m) m.hidden = !m.hidden; };
-ACTIONS.signOut = async () => {
+/* Sign out asks first: one stray tap should not do it. */
+ACTIONS.signOut = () => {
+  const menu = $('#user-menu'); if (menu) menu.hidden = true;
+  const label = t('signOut');
+  openModal(`<div class="modal-pad"><h2>${esc(label)}?</h2>
+    <p class="muted">${esc(ON_DEVICE ? L('Your account stays on this phone. To come back, sign in with your email and password.', 'ඔබගේ ගිණුම මෙම දුරකථනයේ පවතී. නැවත පැමිණීමට ඔබගේ ඊමේල් ලිපිනය සහ මුරපදය යොදා පුරනය වන්න.') : L('To come back, sign in with your email and password.', 'නැවත පැමිණීමට ඔබගේ ඊමේල් ලිපිනය සහ මුරපදය යොදා පුරනය වන්න.'))}</p>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="closeModal">${esc(L('Stay signed in', 'පුරනය වී සිටින්න'))}</button><button type="button" class="btn btn-primary" data-act="signOutNow">${esc(label)}</button></div></div>`, { size: 'sm', label });
+};
+ACTIONS.signOutNow = async () => {
+  closeModal();
   await syncProgress();
   try { await api('logout', {}); } catch (e) { /* signed out on this page anyway */ }
   clearAccount();

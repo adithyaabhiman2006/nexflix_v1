@@ -115,6 +115,7 @@ function deviceBack() {
   if ($('#modal-root').firstElementChild) { closeModal(); return 'stay'; }
   const menu = $('#user-menu');
   if (menu && !menu.hidden) { menu.hidden = true; return 'stay'; }
+  if (playerLockedBack()) return 'stay'; /* a locked player only shows its Unlock button */
   if (closePlayerPanel()) return 'stay';
   const name = parseHash().parts[0];
   const first = store.user ? '#/' : '#/welcome';

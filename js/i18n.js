@@ -3,7 +3,7 @@ const STRINGS = {
   home: ['Home', 'මුල් පිටුව'],
   newTrending: ['New & popular', 'අලුත් හා ජනප්‍රිය'],
   search: ['Search', 'සොයන්න'],
-  searchPh: ['Titles, in Sinhala or English', 'සිංහලෙන් හෝ ඉංග්‍රීසියෙන් සොයන්න'],
+  searchPh: ['Film, actor, kind or year', 'චිත්‍රපටය, නළුවා, වර්ගය හෝ වසර'],
   account: ['Account', 'ගිණුම'],
   adminPanel: ['Admin panel', 'පරිපාලක පුවරුව'],
   signIn: ['Sign in', 'පිවිසෙන්න'],

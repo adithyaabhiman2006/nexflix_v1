@@ -241,7 +241,7 @@ await shot('5-account');
 check((await call('admin/users')).status === 403 && (await call('settings', {})).status === 403, 'the admin panel is closed in the app');
 
 console.log('Sign out, sign in, forgotten password');
-await page.evaluate(() => ACTIONS.signOut());
+await page.evaluate(() => (ACTIONS.signOutNow || ACTIONS.signOut)());
 await at('#/welcome');
 check((await call('progress', { rows: [] })).status === 401, 'signed out means signed out');
 await open('#/login');
@@ -263,7 +263,7 @@ await page.type('form[data-form=newPassword] input[name=password]', 'a brand new
 await submit('newPassword');
 await at('#/');
 check(await page.evaluate(() => !!store.user), 'reset: choosing a new password signs in');
-await page.evaluate(() => ACTIONS.signOut());
+await page.evaluate(() => (ACTIONS.signOutNow || ACTIONS.signOut)());
 await at('#/welcome');
 check((await call('login', { email, password: 'short but long enough' })).failed === 'bad_login', 'the old password no longer works');
 const inAgain = await call('login', { email, password: 'a brand new password', remember: false });
@@ -283,7 +283,7 @@ await page.waitForSelector('.hero-slide.on .hero-syn');
 check(hasSinhala(await text('.hero-slide.on .hero-syn')), 'the home page banner shows it', await text('.hero-slide.on .hero-syn'));
 await shot('6b-home-si');
 const plainPages = [];
-for (const p of ['about', 'help', 'contact', 'terms', 'privacy', 'refunds', 'cookies', 'copyright', 'ratings']) { await open('#/info/' + p); if (!hasSinhala(await text('.page-sub'))) plainPages.push(p); }
+for (const p of ['about', 'help', 'contact', 'terms', 'privacy', 'refunds', 'copyright', 'ratings']) { await open('#/info/' + p); if (!hasSinhala(await text('.page-sub'))) plainPages.push(p); }
 check(plainPages.length === 0, 'and the help and policy pages are in Sinhala too', plainPages.join(', '));
 console.log('Behaving like an app');
 // The phone's Back button: the app asks the page what to do (see deviceBack in js/router.js).
@@ -348,10 +348,8 @@ await sleep(300);
 check(await hashNow() === '#/', 'someone signed in is not shown the sign-up form again', await hashNow());
 await page.evaluate(() => toast('Saved'));
 check(await page.evaluate(() => document.querySelector('#toast').getBoundingClientRect().bottom <= document.querySelector('.mobile-tabs').getBoundingClientRect().top), 'messages appear above the bottom menu');
-await open('#/account?tab=screens');
-check((await text('.device')).includes('This phone'), 'the account page calls this device a phone', await text('.device'));
 await open('#/account?tab=help');
-check((await page.$$('.link-list a')).length === 9, 'every help and policy page can be reached from the account page');
+check((await page.$$('.link-list a')).length === 8, 'every help and policy page can be reached from the account page');
 const tooSmall = [];
 for (const h of ['#/account?tab=language', '#/account?tab=payments', '#/account?tab=voucher', '#/account']) { await open(h); tooSmall.push(...(await small()).map(x => `${h}: ${x}`)); }
 check(tooSmall.length === 0, 'account pages: every link and button is big enough to tap', tooSmall.join(' | '));
@@ -431,7 +429,7 @@ const phone = (width, height) => page.setViewport({ width, height, isMobile: tru
 const tapIf = async sel => { if (!(await page.$(sel))) return false; await tapMid(sel); return true; };
 const redraw = async () => { await page.evaluate(() => route(true)); await sleep(350); };
 const reopen = async () => { await page.reload({ waitUntil: 'networkidle0' }); await page.waitForFunction(() => !document.getElementById('nx-loader') && document.querySelector('#app').firstElementChild); await sleep(300); };
-await page.evaluate(async () => { await ACTIONS.signOut(); Object.assign(store, { lang: 'en', theme: 'dark', bgLevel: 50, country: 'LK', subLang: 'si' }); save(); applyPrefs(); });
+await page.evaluate(async () => { await (ACTIONS.signOutNow || ACTIONS.signOut)(); Object.assign(store, { lang: 'en', theme: 'dark', bgLevel: 50, country: 'LK', subLang: 'si' }); save(); applyPrefs(); });
 await sleep(500);
 const email2 = `second-${Date.now()}@example.com`;
 await call('signup', { name: 'Second Viewer', email: email2, password: 'rain over the hills', country: 'LK' });
@@ -674,6 +672,192 @@ await shot('22-show-password');
 await page.evaluate(() => closeModal());
 await sleep(350);
 
+console.log('Fourth customer check: labels, Sinhala banner, help pages, player menu, passwords, undo, likes');
+// If an older build let one of these checks change who is signed in, the second viewer signs back in so the later checks still run.
+const backIn = async () => { if (await page.evaluate(email => !store.user || store.user.email !== email, email2)) await page.evaluate(async email => { try { await api('logout', {}); } catch (e) { /* was signed out */ } applyAccount(await api('login', { email, password: 'a second long password', remember: true })); renderChrome(true); }, email2); };
+await page.evaluate(async () => {
+  for (const id of ['wes', 'ayu']) await api('mylist', { title_id: id, on: true });
+  await api('progress', { rows: [{ title_id: 'wes', season: 1, episode: 1, pos: 400, dur: 1860, done: false, updated_at: Date.now() }] });
+  await refreshAccount();
+});
+await open('#/account'); await open('#/'); await sleep(300);
+const labels = await page.evaluate(() => [...document.querySelectorAll('#row-continue .card')].map(c => {
+  const t = c.querySelector('.card-tag'), x = c.nextElementSibling; if (!t || !x || !x.matches('.card-x')) return 'no label or cross';
+  const a = t.getBoundingClientRect(), b = x.getBoundingClientRect(), k = c.getBoundingClientRect();
+  const under = a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom, inside = a.left >= k.left && a.right <= k.right + 1 && a.top >= k.top && a.bottom <= k.bottom + 1;
+  return under ? 'under the cross' : inside ? 'ok' : 'outside the card';
+}));
+check(labels.length > 0 && labels.every(l => l === 'ok'), 'the "minutes left" label is not hidden under the cross', labels.join(', '));
+await page.$eval('#row-continue', el => el.scrollIntoView({ block: 'center' })); await sleep(200);
+await shot('25-label-and-cross');
+
+await page.evaluate(() => { window.scrollTo(0, 0); ACTIONS.toggleLang(); }); await sleep(500);
+const banner = await page.evaluate(() => [...document.querySelectorAll('.hero-slide')].map(s => {
+  const pic = s.querySelector('.hero-art').getBoundingClientRect(), body = s.querySelector('.hero-body').getBoundingClientRect(), play = s.querySelector('.hero-cta a').getBoundingClientRect();
+  return { name: s.querySelector('.hero-name').textContent.trim(), over: Math.round(pic.bottom - body.top), playBottom: Math.round(play.bottom), slideBottom: Math.round(s.getBoundingClientRect().bottom) };
+}));
+check(banner.length > 1 && banner.every(b => b.over <= 2), 'in Sinhala, the banner words sit under the picture, not on it', JSON.stringify(banner));
+check(banner.every(b => b.playBottom <= b.slideBottom), 'and the Play button stays inside the banner', JSON.stringify(banner));
+await shot('26-banner-sinhala');
+await page.evaluate(() => ACTIONS.toggleLang()); await sleep(400);
+const bannerEn = await page.evaluate(() => [...document.querySelectorAll('.hero-slide')].map(s => Math.round(s.querySelector('.hero-art').getBoundingClientRect().bottom - s.querySelector('.hero-body').getBoundingClientRect().top)));
+check(bannerEn.every(o => o <= 2), 'the same in English', bannerEn.join(' '));
+
+const infoBad = [];
+for (const p of ['help', 'contact', 'terms', 'privacy', 'refunds', 'copyright', 'ratings', 'about']) {
+  await open('#/info/' + p);
+  const words = await text('#app');
+  if (/placeholder|lawyer/i.test(words) || words.length < 60) infoBad.push(`${p}: ${words.slice(0, 70)}`);
+}
+check(infoBad.length === 0, 'no help or policy page shows "Placeholder" to a customer', infoBad.join(' | '));
+await open('#/info/help');
+const helpPage = await page.evaluate(() => ({ questions: document.querySelectorAll('.help-q').length, words: document.querySelector('#app').textContent }));
+check(helpPage.questions >= 6 && /double tap/i.test(helpPage.words) && /my list/i.test(helpPage.words), 'the Help page answers real questions about the app', `${helpPage.questions} questions`);
+await shot('27-help');
+await open('#/account?tab=help');
+check(!(await page.$('#app a[href="#/info/cookies"]')) && !!(await page.$('#app a[href="#/info/help"]')), 'the app, which keeps no cookies, lists no Cookies page');
+check(!(await page.$('.acct-nav a[href*="tab=screens"]')), 'Account in the app has no "Screens in use" tab');
+await open('#/account?tab=screens');
+check(!/screens at once/i.test(await text('#app')), 'and its old address shows the membership page instead');
+await open('#/account?tab=language');
+check(!!(await page.$('select[data-change=setAutoNext]')), 'Settings has a switch for playing the next episode by itself');
+
+await open('#/search');
+const hint = await page.$eval('#search-page', i => i.placeholder);
+check(/actor/i.test(hint), 'the search box says it also finds actors and kinds of film', hint);
+
+check((await call('signup', { name: 'Easy', email: `easy-${Date.now()}@example.com`, password: '12345678' })).failed === 'easy_password', '"12345678" is refused as a password');
+await backIn();
+const easy = [];
+for (const pw of ['        ', 'password', 'aaaaaaaa', 'Password1', 'qwertyui']) easy.push(`${pw}=${(await call('password', { current: 'x', password: pw })).failed}`);
+check(easy.every(e => e.endsWith('=easy_password')), 'so are eight spaces, "password" and one letter repeated', easy.join(' '));
+check((await call('password', { current: 'x', password: 'short' })).failed === 'weak_password' && (await call('password', { current: 'x', password: 'rain over the hills' })).failed === 'bad_current', 'a short one still gets its own message, and a good one is let through');
+await open('#/account');
+await tapMid('[data-act=editPassword]');
+await page.type('form[data-form=changePassword] [name=current]', 'anything'); await page.type('form[data-form=changePassword] [name=password]', '12345678');
+await submit('changePassword'); await sleep(700);
+check(/easy/i.test(await formSays('changePassword')), 'the message says the password is too easy', await formSays('changePassword'));
+await page.evaluate(() => closeModal()); await sleep(300);
+
+await page.evaluate(() => ACTIONS.toggleMenu()); await sleep(200);
+await page.tap('#user-menu [data-act=signOut]'); await sleep(500);
+const asked = await page.evaluate(() => ({ box: !!document.querySelector('.modal [data-act=signOutNow]'), signedIn: !!store.user }));
+check(asked.box && asked.signedIn, 'Sign out asks first', JSON.stringify(asked));
+await shot('28-sign-out-asks');
+await backKey();
+check(await page.evaluate(() => !document.querySelector('.modal') && !!store.user), 'Back closes the question and the person stays signed in');
+await backIn();
+
+await open('#/account'); await open('#/'); await sleep(300);
+await tapMid('#row-list [data-act=dropCard][data-id=ayu]');
+const undo = await page.evaluate(() => { const b = document.querySelector('#toast [data-act=toastAct]'); return { button: !!b, words: b ? b.textContent.trim() : '', taps: b ? getComputedStyle(b).pointerEvents : '', gone: !store.list.ayu }; });
+check(undo.button && /undo/i.test(undo.words) && undo.taps !== 'none' && undo.gone, 'after a cross, the message offers Undo', JSON.stringify(undo));
+await shot('29-undo');
+if (undo.button) { await page.tap('#toast [data-act=toastAct]'); await sleep(700); }
+check(await page.evaluate(() => !!store.list.ayu && !!document.querySelector('#row-list [data-card=ayu]')), 'Undo puts the film back in My List');
+await tapMid('#row-continue [data-act=dropCard][data-id=wes]');
+if (await page.$('#toast [data-act=toastAct]')) { await page.tap('#toast [data-act=toastAct]'); await sleep(700); }
+await page.evaluate(() => refreshAccount());
+check(await page.evaluate(() => !!store.progress.wes && store.progress.wes.pos === 400 && !!document.querySelector('#row-continue [data-card=wes]')), 'and back in Continue watching, at the same minute', await page.evaluate(() => JSON.stringify(store.progress.wes || null)));
+
+await open('#/title/wes');
+const like = await page.$('[data-act=toggleLike]');
+check(!!like && await page.$eval('[data-act=toggleLike]', b => b.getAttribute('aria-pressed')).catch(() => '') === 'false', 'a film page has a Like button');
+if (like) { await tapMid('[data-act=toggleLike]'); await sleep(300); }
+await page.evaluate(() => refreshAccount()); await redraw();
+check(await page.evaluate(() => !!(store.likes && store.likes.wes)) && await page.$eval('[data-act=toggleLike]', b => b.getAttribute('aria-pressed')).catch(() => '') === 'true', 'a like is remembered with the account');
+await shot('30-like');
+check(!(await call('like', { title_id: 'wes', on: false })).failed && await page.evaluate(async () => { await refreshAccount(); return !store.likes.wes; }), 'and can be taken back');
+
+await open('#/search');
+await page.type('#search-page', 'koombiyo'); await sleep(600);
+await open('#/'); await open('#/search');
+const recent = await page.$$eval('[data-recent]', bs => bs.map(b => b.textContent.trim()));
+check(recent.includes('koombiyo'), 'the empty search page shows what was searched before', recent.join(', '));
+await shot('31-recent-searches');
+if (recent.length) { await page.tap('[data-recent]'); await sleep(500); }
+check(!!(await page.$('.top-result')) && await page.$eval('#search-page', i => i.value) === 'koombiyo', 'a tap on one searches again');
+await open('#/'); await open('#/search');
+if (await page.$('[data-act=clearSearches]')) { await page.tap('[data-act=clearSearches]'); await sleep(300); }
+check((await page.$$('[data-recent]')).length === 0 && await page.evaluate(() => Array.isArray(store.searches) && store.searches.length === 0), 'Clear forgets them');
+await page.type('#search-page', 'maya'); await sleep(600); await open('#/');
+
+// The player: menu, speed sign, sleep timer, lock, and what comes after a film.
+const scrubToEnd = () => page.evaluate(() => { const s = document.querySelector('#p-scrub'); s.value = 999; s.dispatchEvent(new Event('input', { bubbles: true })); });
+const menuFit = async () => page.evaluate(() => { const p = document.querySelector('#p-panel-slot .p-panel'); if (!p) return 'no menu'; const r = p.getBoundingClientRect(), low = Math.max(...[...p.querySelectorAll('button')].map(b => b.getBoundingClientRect().bottom)); return p.scrollHeight <= p.clientHeight + 2 && low <= r.bottom + 1 && r.top >= 0 && r.left >= 0 && r.right <= innerWidth ? 'fits' : `cut: needs ${p.scrollHeight}, has ${p.clientHeight}, top ${Math.round(r.top)}`; });
+for (const [w, h] of [[360, 640], [320, 568], [800, 360]]) {
+  await phone(w, h);
+  await open('#/'); await open('#/watch/wes/1/1');
+  await page.waitForFunction(() => document.querySelector('#player.playing'), { timeout: 5000 }).catch(() => {});
+  await page.$eval('#p-settings', b => b.click()); await sleep(300);
+  check(await menuFit() === 'fits', `the whole player menu is on screen at ${w}x${h}`, await menuFit());
+  await shot(`32-player-menu-${w}`);
+}
+await phone(360, 640);
+await open('#/'); await open('#/watch/wes/1/1');
+await page.waitForFunction(() => document.querySelector('#player.playing'), { timeout: 5000 }).catch(() => {});
+await page.$eval('#p-settings', b => b.click()); await sleep(300);
+const naps = await page.$$eval('#p-panel-slot [data-sleep]', bs => bs.map(b => b.dataset.sleep));
+check(naps.length === 4 && naps.includes('0') && naps.includes('30'), 'the player menu has a sleep timer', naps.join(' '));
+if (naps.includes('15')) await page.$eval('#p-panel-slot [data-sleep="15"]', b => b.click());
+await sleep(300);
+const napSaid = await text('#toast');
+await page.$eval('#p-settings', b => b.click()); await sleep(300);
+check(/sleep/i.test(napSaid) && await page.$eval('#p-panel-slot [data-sleep="15"]', b => b.classList.contains('sel')).catch(() => false), 'choosing 15 minutes is confirmed and stays ticked', napSaid);
+await page.evaluate(() => { closePlayerPanel(); if (typeof sleepAt !== 'undefined') sleepAt = Date.now() + 400; });
+await sleep(1500);
+check(await page.$eval('#player', p => p.classList.contains('paused')) && /sleep/i.test(await text('#toast')), 'when the time is up the film pauses and says why', await text('#toast'));
+await page.$eval('#p-play', b => b.click()); await sleep(300);
+
+await page.$eval('#p-settings', b => b.click()); await sleep(300);
+await page.$eval('#p-panel-slot [data-speed="1.5"]', b => b.click()); await sleep(300);
+const sign = await page.evaluate(() => { const b = document.querySelector('#p-speed-badge'); return b && b.getBoundingClientRect().width > 0 ? b.textContent.trim() : ''; });
+check(sign === '1.5×', 'the player shows the speed when it is not normal', sign);
+await shot('33-speed-sign');
+await page.$eval('#p-settings', b => b.click()); await sleep(300);
+await page.$eval('#p-panel-slot [data-speed="1"]', b => b.click()); await sleep(300);
+check(await page.evaluate(() => { const b = document.querySelector('#p-speed-badge'); return !b || b.getBoundingClientRect().width === 0; }), 'and no sign at normal speed');
+
+const hasLock = !!(await page.$('#p-lock'));
+if (hasLock) { await page.tap('#p-lock'); await sleep(400); }
+await finger(180, 250); await sleep(700);
+const locked = await page.evaluate(() => ({ locked: document.querySelector('#player').classList.contains('locked'), playing: document.querySelector('#player').classList.contains('playing'), bar: getComputedStyle(document.querySelector('.p-bottom')).pointerEvents, unlock: (() => { const u = document.querySelector('#p-unlock'); return !!u && u.getBoundingClientRect().width > 0 && +getComputedStyle(u).opacity > 0.5; })() }));
+check(hasLock && locked.locked && locked.playing && locked.bar === 'none' && locked.unlock, 'with the lock on, a touch does not pause; it only shows the Unlock button', JSON.stringify(locked));
+await shot('34-locked');
+const lockBack = await backKey();
+check(lockBack === 'stay' && /^#\/watch\/wes/.test(await hashNow()) && await page.$eval('#player', p => p.classList.contains('locked')), 'Back does not leave a locked player', lockBack);
+await finger(180, 250); await sleep(400);
+if (await page.$('#p-unlock')) { await page.tap('#p-unlock'); await sleep(400); }
+await finger(180, 250); await sleep(700);
+check(await page.$eval('#player', p => !p.classList.contains('locked') && p.classList.contains('paused')), 'after Unlock, a touch pauses again');
+await backKey();
+
+await page.evaluate(() => { store.autoNext = false; save(); });
+await open('#/'); await open('#/watch/wes/1/1');
+await page.waitForFunction(() => document.querySelector('#player.playing'), { timeout: 5000 }).catch(() => {});
+await scrubToEnd();
+await page.waitForFunction(() => document.querySelector('.p-block') || location.hash !== '#/watch/wes/1/1', { timeout: 9000 }).catch(() => {});
+await sleep(500);
+check(await hashNow() === '#/watch/wes/1/1' && !!(await page.$('#p-next-ep')), 'with the switch off, the next episode waits for a tap', await hashNow());
+if (await page.$('#p-next-ep')) { await page.tap('#p-next-ep'); await sleep(700); }
+check(await hashNow() === '#/watch/wes/1/2', 'and that tap plays it', await hashNow());
+await page.evaluate(() => { store.autoNext = true; save(); });
+
+await open('#/'); await open('#/watch/ayu/1/1');
+await page.waitForFunction(() => document.querySelector('#player.playing'), { timeout: 5000 }).catch(() => {});
+await scrubToEnd();
+await page.waitForFunction(() => document.querySelector('.p-block'), { timeout: 9000 }).catch(() => {});
+await sleep(400);
+const ending = await page.evaluate(() => ({ again: !!document.querySelector('#p-again'), next: [...document.querySelectorAll('.p-block .p-more a')].map(a => a.getAttribute('href')), fits: (() => { const b = document.querySelector('.p-block .acts'); return !!b && b.getBoundingClientRect().bottom <= innerHeight; })() }));
+check(ending.again && ending.next.length === 3 && ending.next.every(h => /^#\/title\//.test(h) && h !== '#/title/ayu') && ending.fits, 'a finished film offers "Watch again" and three other films', JSON.stringify(ending));
+check(await page.evaluate(() => { const x = document.querySelector('#player .subs'); return !x || getComputedStyle(x).display === 'none' || getComputedStyle(x).visibility === 'hidden'; }), 'the subtitle line does not show through the end screen');
+await sleep(900);
+await shot('35-watch-next');
+if (ending.again) { await page.tap('#p-again'); await sleep(1800); }
+check(await page.evaluate(() => !document.querySelector('.p-block') && !!document.querySelector('#player.playing')) && await clockSecs() < 6, '"Watch again" starts the film from the beginning');
+await backKey();
+await open('#/');
+
 console.log('A week later: the free trial has ended');
 await page.evaluate(async () => {
   const d = JSON.parse(localStorage.getItem('nexflix.device.v1'));
@@ -690,9 +874,10 @@ await redraw();
 const endedBar = await text('.notice-bar span');
 check(/ended/i.test(endedBar) && !/free trial/i.test(endedBar), 'the home page does not offer the free trial a second time', endedBar);
 await shot('16-trial-ended');
-await page.evaluate(() => ACTIONS.signOut());
+await page.evaluate(() => (ACTIONS.signOutNow || ACTIONS.signOut)());
 await sleep(600);
 check((await call('mylist', { title_id: 'maya-3d', on: true })).failed === 'signed_out', 'nobody signed out can change a list');
+check(await page.evaluate(() => Array.isArray(store.searches) && store.searches.length === 0), 'signing out forgets the recent searches');
 await open('#/welcome');
 const faqWords = await text('.faq');
 check(faqWords.length > 100 && !/footer/i.test(faqWords), 'the welcome page does not point to a country switch the app does not have', faqWords.slice(-160));
@@ -710,6 +895,7 @@ await call('membership/start', { method: 'card' });
 await call('mylist', { title_id: 'wes', on: true });
 await call('progress', { rows: [{ title_id: 'ayu', season: 1, episode: 1, pos: 60, dur: 7200, done: false, updated_at: Date.now() }] });
 await page.evaluate(async () => { await refreshAccount(); renderChrome(true); });
+await call('like', { title_id: 'wes', on: true });
 const uid3 = await page.evaluate(() => store.user.id);
 await open('#/account');
 const hasDelete = await tapIf('[data-act=askDelete]');
@@ -731,6 +917,7 @@ if (hasDelete) {
 const after = await page.evaluate((uid, email) => { const d = JSON.parse(localStorage.getItem('nexflix.device.v1')); return { signedIn: !!store.user, at: location.hash, user: d.users.some(u => u.id === uid || u.email === email), left: [!!d.subs[uid], !!d.lists[uid], !!d.progress[uid], d.payments.some(p => p.user_id === uid)] }; }, uid3, email3);
 check(!after.signedIn && after.at === '#/welcome' && !(await page.$('.modal')), 'the right password deletes the account and returns to the first page', JSON.stringify(after));
 check(!after.user && after.left.every(x => !x), 'its membership, payments, list and watch history are gone from the phone', JSON.stringify(after));
+check(await page.evaluate(uid => { const d = JSON.parse(localStorage.getItem('nexflix.device.v1')); return !!d.likes && !d.likes[uid]; }, uid3), 'its likes are gone too');
 check((await call('login', { email: email3, password: 'rain over the hills' })).failed === 'bad_login', 'and nobody can sign in to it again');
 check((await call('account/delete', { password: 'rain over the hills' })).failed === 'signed_out', 'nobody signed out can delete an account');
 await phone(412, 915);
