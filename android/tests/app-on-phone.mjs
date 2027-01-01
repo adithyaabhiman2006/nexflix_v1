@@ -32,8 +32,10 @@ async function connect() {
     const pages = await fetch(`http://127.0.0.1:${PORT}/json`).then(r => r.json()).catch(() => []);
     const p = pages.find(x => x.url.startsWith('https://appassets.androidplatform.net/'));
     if (p) {
-      ws = new WebSocket(p.webSocketDebuggerUrl);
+      const sock = ws = new WebSocket(p.webSocketDebuggerUrl);
       await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad; });
+      // Android restarts the page after some settings change. Answer whatever was waiting, so the test goes on instead of hanging.
+      sock.onclose = () => { if (ws !== sock) return; waiting.forEach(w => w({ error: { message: 'the page of the app closed' } })); waiting.clear(); };
       ws.onmessage = m => { const d = JSON.parse(m.data); const w = waiting.get(d.id); if (w) { waiting.delete(d.id); w(d); } };
       return;
     }
@@ -88,7 +90,11 @@ function topOfScreen() {
 const backButton = async () => { adb('shell', 'input', 'keyevent', '4'); await sleep(900); };
 async function until(expression, label, ms = 15000) {
   const start = Date.now();
-  while (Date.now() - start < ms) { if (await js(expression).catch(() => false)) return true; await sleep(200); }
+  while (Date.now() - start < ms) {
+    if (!ws || ws.readyState !== 1) await connect().catch(() => {}); // the page restarted: find it again
+    if (await js(expression).catch(() => false)) return true;
+    await sleep(200);
+  }
   check(false, label, 'timed out: ' + expression);
   return false;
 }
@@ -174,6 +180,29 @@ await finger('[data-act=bgReset]');
 check(topOfScreen() === usual && await js(`store.bgLevel`) === 50, 'Reset brings the usual background back', topOfScreen());
 await backButton();
 
+console.log('Turning the phone');
+const autoTurn = adb('shell', 'settings', 'get', 'system', 'accelerometer_rotation');
+adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
+adb('shell', 'settings', 'put', 'system', 'user_rotation', '1');
+await sleep(2500);
+check(await js(`innerWidth < innerHeight`), 'the app stays upright when the phone is turned sideways', await js(`innerWidth + 'x' + innerHeight`));
+adb('shell', 'settings', 'put', 'system', 'user_rotation', '0');
+adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', autoTurn === '0' ? '0' : '1');
+await sleep(1200);
+
+console.log('Search with the keyboard open');
+const fullHeight = await js(`innerHeight`);
+await js(`location.hash = '#/search'`);
+await until(`!!document.querySelector('#search-page')`, 'search page');
+await finger('#search-page');
+adb('shell', 'input', 'text', 'wes');
+await until(`!!document.querySelector('.top-result h2')`, 'search finds the teledrama');
+await sleep(1500);
+const seen = JSON.parse(await js(`JSON.stringify({ keyboard: innerHeight < ${fullHeight} - 150, name: Math.round(document.querySelector('.top-result h2').getBoundingClientRect().bottom), room: Math.round(document.querySelector('.mobile-tabs').getBoundingClientRect().top), whole: (() => { const i = document.querySelector('.top-result .tr-art img'), r = i.getBoundingClientRect(); return Math.abs(r.width / r.height - i.naturalWidth / i.naturalHeight) < 0.06; })() })`));
+check(seen.keyboard && seen.whole && seen.name <= seen.room, 'with the keyboard open, the found film shows its whole poster and its name', JSON.stringify(seen));
+shot('4e-search-keyboard');
+if (seen.keyboard) await backButton();
+
 console.log('My List');
 await js(`location.hash = '#/title/wes'`);
 await until(`!!document.querySelector('[data-act=toggleList]')`, 'a film page has a My List button');
@@ -216,6 +245,29 @@ const menuWasOpen = await js(`!!document.querySelector('#p-panel-slot .p-panel')
 shot('6b-player-menu');
 await backButton();
 check(menuWasOpen && await js(`location.hash.startsWith('#/watch/wes') && !document.querySelector('#p-panel-slot .p-panel')`), 'Back closes the player menu and the video stays', `${menuWasOpen} ${await js('location.hash')}`);
+// Taps on the picture with a real finger: the first only shows the hidden buttons, two quick ones jump 10 seconds.
+const tapPicture = async (across, times = 1) => {
+  const at = JSON.parse(await js(`(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return JSON.stringify([r.x + r.width * ${across}, r.y + r.height * 0.4]); })()`));
+  for (let i = 0; i < times; i++) {
+    await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at[0], y: at[1] }] });
+    await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    if (i < times - 1) await sleep(90);
+  }
+  await sleep(700);
+};
+const clockNow = `(() => { const p = document.querySelector('#p-clock').textContent.split(' / ')[0].split(':').map(Number); return p[0] * 60 + p[1]; })()`;
+await until(`!!document.querySelector('#player.playing.idle')`, 'the player buttons hide after a moment', 8000);
+await tapPicture(0.5);
+const afterFirst = await js(`document.querySelector('#player').className`);
+check(/playing/.test(afterFirst) && !/idle/.test(afterFirst), 'with the buttons hidden, the first tap on the picture only shows them', afterFirst);
+await tapPicture(0.5);
+check(await js(`document.querySelector('#player').classList.contains('paused')`), 'the next tap pauses');
+await tapPicture(0.5);
+const c1 = await js(clockNow);
+await tapPicture(0.82, 2);
+const c2 = await js(clockNow);
+check(c2 - c1 >= 9 && c2 - c1 <= 13 && await js(`document.querySelector('#player').classList.contains('playing')`), 'a double tap on the right jumps 10 seconds ahead', `${c1} -> ${c2}`);
+shot('6c-player-title');
 await js(`location.hash = '#/watch/ayu/1/1'`);
 await until(`!!document.querySelector('#player.playing') && !document.querySelector('#p-eps')`, 'film player');
 await sleep(1500);
@@ -233,6 +285,10 @@ try {
   check(await js(`!!store.user && store.user.email === '${email}' && hasAccess()`), 'still signed in, with no internet');
   check(await js(`continueList().some(x => x.ti.id === 'ayu')`), 'where you stopped watching is remembered');
   check(await js(`!!document.querySelector('#row-list [data-card=wes]')`), 'My List is still on the home page');
+  await js(`(document.querySelector('#row-list') || document.body).scrollIntoView({ block: 'center' })`);
+  await sleep(600); shot('7a-my-list-cross');
+  await finger('#row-list [data-act=dropCard][data-id=wes]');
+  check(await js(`!store.list.wes && !document.querySelector('#row-list')`), 'the cross on a My List card takes the film off');
   await js(`ACTIONS.toggleLang(); location.hash = '#/account'`);
   await until(`!!document.querySelector('.panel')`, 'account page');
   check(await js(`document.documentElement.lang === 'si' && document.documentElement.scrollWidth <= innerWidth`), 'the account page opens in Sinhala and fits');
@@ -249,6 +305,7 @@ try {
 console.log('The phone set to large text');
 adb('shell', 'am', 'force-stop', ID);
 adb('shell', 'settings', 'put', 'system', 'font_scale', '1.3');
+await sleep(1500); // let Android take the new size in before the app opens
 try {
   await launch();
   const tabs = await js(`JSON.stringify({ size: parseFloat(getComputedStyle(document.querySelector('.mobile-tabs a')).fontSize), cut: [...document.querySelectorAll('.mobile-tabs a')].filter(a => a.scrollWidth > a.clientWidth + 1).map(a => a.textContent.trim()), wide: document.documentElement.scrollWidth > innerWidth })`);
@@ -263,6 +320,21 @@ try {
 } finally {
   adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0');
 }
+
+console.log('Deleting the account');
+// Putting the text size back restarts the app, so open it again first.
+adb('shell', 'am', 'force-stop', ID);
+await sleep(1500);
+await launch();
+await js(`location.hash = '#/account'`);
+await until(`!!document.querySelector('[data-act=askDelete]')`, 'Account has a Delete account button');
+await js(`document.querySelector('[data-act=askDelete]').scrollIntoView({ block: 'center' })`);
+await sleep(600);
+await finger('[data-act=askDelete]');
+shot('9c-delete-account');
+await js(`(() => { const f = document.querySelector('form[data-form=deleteAccount]'); f.password.value = 'rain over the hills'; f.requestSubmit(); })()`);
+await until(`!store.user && location.hash === '#/welcome'`, 'deleting the account returns to the first page');
+check(await js(`JSON.parse(localStorage.getItem('nexflix.device.v1')).users.length === 0`), 'the account is gone from the phone');
 
 // Android writes "FATAL EXCEPTION" with the app's name when an app crashes.
 const bad = adb('logcat', '-d', '-s', 'AndroidRuntime:E').split('\n').filter(l => /FATAL|lk\.nexflix/.test(l));

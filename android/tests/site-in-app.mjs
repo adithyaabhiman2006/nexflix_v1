@@ -111,7 +111,7 @@ await at('#/signup');
 check(await page.$eval('form[data-form=signup] input[name=email]', i => i.value) === email, 'a full email goes on to sign-up, already filled in');
 check((await small()).length === 0, 'sign-up page: every link and button is big enough to tap', (await small()).join(' | '));
 await open('#/login');
-await page.tap('form[data-form=login] button');
+await page.tap('form[data-form=login] button:not([type=button])');
 await sleep(300);
 check((await formSays('login')).includes('Enter your email'), 'sign-in with empty boxes says what is missing', await formSays('login'));
 check((await small()).length === 0, 'sign-in page: every link and button is big enough to tap', (await small()).join(' | '));
@@ -285,7 +285,6 @@ await shot('6b-home-si');
 const plainPages = [];
 for (const p of ['about', 'help', 'contact', 'terms', 'privacy', 'refunds', 'cookies', 'copyright', 'ratings']) { await open('#/info/' + p); if (!hasSinhala(await text('.page-sub'))) plainPages.push(p); }
 check(plainPages.length === 0, 'and the help and policy pages are in Sinhala too', plainPages.join(', '));
-check(await page.evaluate(() => titleUrl('ayu')) === 'https://nexflix-yla9.onrender.com/#/title/ayu', 'shared links point at the website');
 console.log('Behaving like an app');
 // The phone's Back button: the app asks the page what to do (see deviceBack in js/router.js).
 const backKey = async () => { const r = await page.evaluate(() => (typeof deviceBack === 'function' ? deviceBack() : 'missing')); await sleep(450); return r; };
@@ -325,7 +324,8 @@ check(!!(await page.$('.p-block')) && !(await page.$('#player.playing')), 'and i
 await backKey();
 await open('#/title/maya-3d');
 check(!!(await page.$('.title-page a[href="#/watch/maya-3d/trailer"]')), 'a film with a trailer file keeps its Trailer button');
-await touch('[data-act=shareTitle]');
+await page.evaluate(() => ACTIONS.editName());
+await sleep(400);
 const hadPopup = !!(await page.$('.modal')), r3 = await backKey();
 check(hadPopup && r3 === 'stay' && !(await page.$('.modal')) && await hashNow() === '#/title/maya-3d', 'Back closes a pop-up and stays on the page');
 await touch('.title-page .btn-primary');
@@ -373,7 +373,8 @@ await touch('.title-page .btn-primary');
 check((await entered()).startsWith('fade '), 'the player fades in', await entered());
 await backKey(); await backKey();
 await open('#/title/maya-3d');
-await touch('[data-act=shareTitle]');
+await page.evaluate(() => ACTIONS.editName());
+await sleep(400);
 // A closed pop-up is gone for the page at once (Back and typing must not reach it), while a copy of it fades away.
 const closing = await page.evaluate(() => { closeModal(); return { open: !!document.querySelector('#modal-root').firstElementChild, fading: !!document.querySelector('.modal-back.leaving'), scroll: document.body.style.overflow }; });
 await sleep(450);
@@ -568,6 +569,111 @@ check((await call('login', { email: email2, password: 'rain over the hills' })).
 check(!!(await call('login', { email: email2, password: 'a second long password' })).user, 'and the new one does');
 await page.evaluate(async () => { await refreshAccount(); renderChrome(true); });
 
+console.log('Third customer check: messages, search, rows on the home page, the player');
+await open('#/account');
+const msg = await page.evaluate(() => { toast('Your new password is saved'); const el = document.querySelector('#toast'), r = el.getBoundingClientRect(); return { taps: getComputedStyle(el).pointerEvents, h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right) }; });
+check(msg.taps === 'none', 'a message at the bottom lets taps through to the buttons under it', JSON.stringify(msg));
+check(msg.h <= 50 && msg.left >= 8 && msg.right <= 352, 'and a short message stays on one line', JSON.stringify(msg));
+
+await open('#/search?q=wes');
+await page.waitForFunction(() => { const i = document.querySelector('.top-result .tr-art img'); return i && i.complete && i.naturalWidth > 0; });
+const topHit = await page.evaluate(() => { const i = document.querySelector('.top-result .tr-art img'), r = i.getBoundingClientRect(), n = document.querySelector('.top-result h2').getBoundingClientRect(); return { shown: +(r.width / r.height).toFixed(2), real: +(i.naturalWidth / i.naturalHeight).toFixed(2), nameBottom: Math.round(n.bottom) }; });
+check(Math.abs(topHit.shown - topHit.real) < 0.06, 'the top search result shows its whole poster, not a slice of it', JSON.stringify(topHit));
+check(topHit.nameBottom <= 410, 'and its name is high enough to read while the keyboard is open', JSON.stringify(topHit));
+await shot('17-search-top-result');
+await open('#/search');
+const ideas = await page.$$eval('[data-act=searchIdea]', bs => bs.map(b => b.textContent.trim()));
+check(ideas.length >= 4 && ideas.includes('Thriller'), 'the empty search page offers kinds of film to tap', ideas.join(', '));
+await shot('18-search-ideas');
+if (ideas.length) { await tapMid('[data-act=searchIdea]'); await sleep(500); }
+check(await page.evaluate(() => !!document.querySelector('.top-result') && document.querySelector('#search-page').value.length > 2), 'a tap on one shows its films');
+
+await open('#/title/wes');
+check(!(await page.$('[data-act=shareTitle]')), 'the app has no Share button while the website is closed to visitors');
+const badges = () => page.$$eval('.rating', els => els.filter(el => el.getBoundingClientRect().width > 0).map(el => el.textContent.trim()));
+const filmBadges = await badges();
+await open('#/');
+await page.waitForSelector('.hero');
+check(![...filmBadges, ...(await badges())].includes('NR'), 'no film wears an "NR" badge', JSON.stringify(filmBadges));
+const strayDots = await page.$$eval('.hero-slide.on .hero-meta > span', spans => spans.filter((el, i) => i > 0 && getComputedStyle(el, '::before').content.includes('·') && el.offsetTop > spans[i - 1].offsetTop + 4).map(el => el.textContent.trim()));
+check(strayDots.length === 0, 'and no line of film details starts with a stray dot', strayDots.join(' | '));
+
+for (const id of ['wes', 'maya-3d', 'ayu']) await call('mylist', { title_id: id, on: true });
+await call('progress', { rows: [{ title_id: 'koombiyo', season: 1, episode: 1, pos: 300, dur: 1800, done: false, updated_at: Date.now() }] });
+await page.evaluate(() => refreshAccount());
+await redraw();
+const shapes = await page.$$eval('#row-list .card', cs => cs.map(c => { const r = c.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; }));
+check(shapes.length === 3 && new Set(shapes).size === 1, 'every card in My List has the same shape', shapes.join(' '));
+const crosses = await page.$$eval('#row-list [data-act=dropCard]', bs => bs.map(b => { const r = b.getBoundingClientRect(); return [b.dataset.id, Math.round(r.width), Math.round(r.height)]; }));
+check(crosses.length === 3 && crosses.every(c => c[1] >= 36 && c[2] >= 36), 'each has a cross big enough to tap', JSON.stringify(crosses));
+await page.$eval('#row-list', el => el.scrollIntoView({ block: 'center' }));
+await shot('19-my-list-crosses');
+if (crosses.length) await tapMid('#row-list [data-act=dropCard][data-id="maya-3d"]');
+await sleep(500);
+check(await page.evaluate(() => !store.list['maya-3d'] && !!store.list.wes && !document.querySelector('#row-list [data-card="maya-3d"]') && !!document.querySelector('.hero')), 'the cross takes that film off My List, and the home page stays');
+const contCross = '#row-continue [data-act=dropCard][data-id=koombiyo]';
+const hasContCross = !!(await page.$(contCross));
+check(hasContCross, 'Continue watching has the cross too');
+if (hasContCross) { await tapMid(contCross); await sleep(500); }
+await reopen();
+check(await page.evaluate(() => !store.progress.koombiyo && !store.list['maya-3d'] && !!store.list.wes), 'both stay gone after the app is closed and opened', await page.evaluate(() => JSON.stringify([Object.keys(store.progress), Object.keys(store.list)])));
+
+await call('membership/cancel', { reason: 'price' });
+await page.evaluate(() => refreshAccount());
+await open('#/');
+await redraw();
+const endNote = await text('.notice-bar span');
+const hasRestart = !!(await page.$('.notice-bar [data-act=restart]'));
+check(/ends on \d/.test(endNote) && hasRestart, 'after cancelling, the home page says when the membership ends and offers to restart it', endNote);
+await shot('20-cancelled-note');
+if (hasRestart) { await tapMid('.notice-bar [data-act=restart]'); await sleep(800); }
+check(await page.evaluate(() => hasAccess() && store.sub.status !== 'cancelled' && !document.querySelector('.notice-bar') && !!document.querySelector('.hero')), 'Restart there brings it back, and the note goes', await page.evaluate(() => store.sub.status + ' ' + location.hash));
+
+await open('#/watch/wes/1/1');
+await page.waitForFunction(() => document.querySelector('#player.playing'));
+check((await page.$eval('.p-top', el => getComputedStyle(el).backgroundImage)).includes('gradient'), 'the film name in the player has a dark fade behind it');
+await page.waitForFunction(() => document.querySelector('#player.idle'), { timeout: 6000 }).catch(() => {});
+const finger = async (x, y) => { await page.touchscreen.tap(x, y); };
+const clockSecs = () => page.$eval('#p-clock', c => { const p = c.textContent.split(' / ')[0].split(':').map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; });
+const wasHidden = await page.$eval('#player', p => p.classList.contains('idle'));
+await finger(180, 250); await sleep(600);
+const firstTap = await page.$eval('#player', p => p.className);
+check(wasHidden && /playing/.test(firstTap) && !/idle/.test(firstTap), 'with the buttons hidden, the first tap on the picture only shows them', `${wasHidden} ${firstTap}`);
+await finger(180, 250); await sleep(600);
+check(await page.$eval('#player', p => p.classList.contains('paused')), 'the next tap pauses');
+await finger(180, 250); await sleep(600);
+const t1 = await clockSecs();
+await finger(300, 250); await sleep(90); await finger(300, 250); await sleep(700);
+const t2 = await clockSecs();
+check(t2 - t1 >= 9 && t2 - t1 <= 13 && await page.$eval('#player', p => p.classList.contains('playing')), 'a double tap on the right jumps 10 seconds ahead, and the film keeps playing', `${t1} -> ${t2}`);
+await finger(60, 250); await sleep(90); await finger(60, 250); await sleep(700);
+const t3 = await clockSecs();
+check(t2 - t3 >= 7 && t2 - t3 <= 10, 'and on the left, 10 seconds back', `${t2} -> ${t3}`);
+await tapMid('#p-settings');
+const speeds = await page.$$eval('#p-panel-slot [data-speed]', bs => bs.map(b => b.dataset.speed));
+check(speeds.length >= 4 && speeds.includes('1.5') && speeds.includes('0.75'), 'the player menu has a speed choice', speeds.join(' '));
+await shot('21-player-speed');
+if (speeds.includes('1.5')) await page.$eval('#p-panel-slot [data-speed="1.5"]', b => b.click());
+await page.evaluate(() => closePlayerPanel());
+await page.waitForFunction(() => document.querySelector('#player.playing'), { timeout: 3000 }).catch(() => {});
+const s1 = await clockSecs(); await sleep(6000); const s2 = await clockSecs();
+check(s2 - s1 >= 8 && s2 - s1 <= 10, 'at 1.5x, six seconds of waiting plays nine seconds of film', `${s1} -> ${s2}`);
+await page.evaluate(() => { store.speed = 1; save(); });
+await backKey();
+
+await open('#/account');
+await tapMid('[data-act=editPassword]');
+const eyes = await page.$$('form[data-form=changePassword] [data-act=togglePw]');
+check(eyes.length === 2, 'each password box has a button to show what was typed', String(eyes.length));
+await page.type('form[data-form=changePassword] [name=current]', 'seen');
+if (eyes.length) { await eyes[0].tap(); await sleep(250); }
+const shownAs = await page.$eval('form[data-form=changePassword] [name=current]', i => `${i.type}:${i.value}`);
+if (eyes.length) { await eyes[0].tap(); await sleep(250); }
+check(shownAs === 'text:seen' && await page.$eval('form[data-form=changePassword] [name=current]', i => i.type) === 'password', 'a tap shows the password, another hides it, and the box stays open', shownAs);
+await shot('22-show-password');
+await page.evaluate(() => closeModal());
+await sleep(350);
+
 console.log('A week later: the free trial has ended');
 await page.evaluate(async () => {
   const d = JSON.parse(localStorage.getItem('nexflix.device.v1'));
@@ -590,6 +696,43 @@ check((await call('mylist', { title_id: 'maya-3d', on: true })).failed === 'sign
 await open('#/welcome');
 const faqWords = await text('.faq');
 check(faqWords.length > 100 && !/footer/i.test(faqWords), 'the welcome page does not point to a country switch the app does not have', faqWords.slice(-160));
+
+console.log('Forgotten password and deleting the account');
+await open('#/reset');
+const resetWords = await text('.auth-card');
+check(!/email me/i.test(resetWords) && /no email/i.test(resetWords), 'the forgotten-password page does not promise an email the app cannot send', resetWords.slice(0, 220));
+await shot('23-forgot-password');
+await open('#/login');
+check((await page.$$('form[data-form=login] [data-act=togglePw]')).length === 1, 'the sign-in page has the show-password button too');
+const email3 = `third-${Date.now()}@example.com`;
+await call('signup', { name: 'Third Viewer', email: email3, password: 'rain over the hills', country: 'LK' });
+await call('membership/start', { method: 'card' });
+await call('mylist', { title_id: 'wes', on: true });
+await call('progress', { rows: [{ title_id: 'ayu', season: 1, episode: 1, pos: 60, dur: 7200, done: false, updated_at: Date.now() }] });
+await page.evaluate(async () => { await refreshAccount(); renderChrome(true); });
+const uid3 = await page.evaluate(() => store.user.id);
+await open('#/account');
+const hasDelete = await tapIf('[data-act=askDelete]');
+check(hasDelete && !!(await page.$('form[data-form=deleteAccount] [name=password]')), 'Account has "Delete account", and it asks for the password');
+await shot('24-delete-account');
+if (hasDelete) {
+  await page.type('form[data-form=deleteAccount] [name=password]', 'not my password');
+  await submit('deleteAccount');
+  await page.waitForFunction(() => document.querySelector('form[data-form=deleteAccount] .form-err').textContent, { timeout: 5000 }).catch(() => {});
+}
+check(/wrong/i.test(await formSays('deleteAccount')) && await page.evaluate(() => !!store.user), 'a wrong password deletes nothing', await formSays('deleteAccount'));
+if (hasDelete) {
+  await page.$eval('form[data-form=deleteAccount] [name=password]', i => { i.value = ''; });
+  await page.type('form[data-form=deleteAccount] [name=password]', 'rain over the hills');
+  await submit('deleteAccount');
+  await page.waitForFunction(() => !store.user, { timeout: 5000 }).catch(() => {});
+  await sleep(600);
+}
+const after = await page.evaluate((uid, email) => { const d = JSON.parse(localStorage.getItem('nexflix.device.v1')); return { signedIn: !!store.user, at: location.hash, user: d.users.some(u => u.id === uid || u.email === email), left: [!!d.subs[uid], !!d.lists[uid], !!d.progress[uid], d.payments.some(p => p.user_id === uid)] }; }, uid3, email3);
+check(!after.signedIn && after.at === '#/welcome' && !(await page.$('.modal')), 'the right password deletes the account and returns to the first page', JSON.stringify(after));
+check(!after.user && after.left.every(x => !x), 'its membership, payments, list and watch history are gone from the phone', JSON.stringify(after));
+check((await call('login', { email: email3, password: 'rain over the hills' })).failed === 'bad_login', 'and nobody can sign in to it again');
+check((await call('account/delete', { password: 'rain over the hills' })).failed === 'signed_out', 'nobody signed out can delete an account');
 await phone(412, 915);
 
 check(outside.length === 0, 'nothing was asked from the internet', outside.join(', '));
