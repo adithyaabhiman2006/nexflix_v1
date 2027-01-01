@@ -271,7 +271,8 @@ public class MainActivity extends Activity {
         fullscreenView = null;
         fullscreenDone.onCustomViewHidden();
         fullscreenDone = null;
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        // The app itself stays upright (see the manifest); only a full-screen video turns the phone sideways.
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         hideBars(false);
     }
 
