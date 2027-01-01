@@ -31,4 +31,25 @@ check((await call('login', { email, password: 'rain over the hills' }, 'none=1')
 check(!!(await call('login', { email, password: 'a second long password' }, 'none=1')).user, 'the new one does');
 check((await call('mylist', { title_id: 'maya-3d', on: true }, 'none=1')).status === 401, 'nobody signed out can change a list');
 check((await call('password', { current: 'x', password: 'a second long password' }, 'none=1')).status === 401, 'or a password');
+
+// Continue watching: a title can be taken off again.
+await call('login', { email, password: 'a second long password' });
+await call('progress', { rows: [{ title_id: 'wes', season: 1, episode: 2, pos: 300, dur: 1800, done: false }, { title_id: 'ayu', season: 1, episode: 1, pos: 60, dur: 7200, done: false }] });
+await call('progress', { rows: [], remove: ['wes', 42, 'never-watched'] });
+s = await call('session');
+check(s.progress.length === 1 && s.progress[0].title_id === 'ayu', 'a title can be taken off Continue watching, and the others stay', JSON.stringify(s.progress));
+
+// Deleting the account.
+await call('mylist', { title_id: 'wes', on: true });
+await call('membership/start', { method: 'card' });
+check((await call('account/delete', { password: 'x' }, 'none=1')).status === 401, 'nobody signed out can delete an account');
+check((await call('account/delete', { password: 'not the password' })).code === 'bad_password', 'a wrong password deletes nothing');
+check((await call('session')).user.email === email, 'the account is still there after the wrong password');
+const mine = jar.c;
+const del = await call('account/delete', { password: 'a second long password' });
+check(del.ok === true, 'the right password deletes it', JSON.stringify(del));
+check((await call('session', undefined, mine)).user === null, 'the person is signed out');
+check((await call('login', { email, password: 'a second long password' }, 'none=1')).code === 'bad_login', 'nobody can sign in to it again');
+const again = await call('signup', { name: 'Same Email', email, password: 'rain over the hills' }, 'none=1');
+check(again.status === 200 && again.list.length === 0 && again.progress.length === 0 && again.payments.length === 0 && again.sub.status === 'none', 'the email is free again, and nothing of the old account comes back', JSON.stringify(again).slice(0, 300));
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0);

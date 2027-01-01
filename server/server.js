@@ -292,6 +292,20 @@ route('POST /api/password', { auth: true }, ({ body, user, res }) => {
   return { ok: true };
 });
 
+/* Deleting the account asks for the password again. The membership, payments, list and watch history go with it
+   (their tables are tied to the member). An admin account is kept, so the site is never left without one. */
+route('POST /api/account/delete', { auth: true }, ({ body, user, req, res }) => {
+  limit('delete:' + user.id, 10, 15 * 60000);
+  if (user.role === 'admin') fail(403, 'admin_account', 'An admin account cannot be deleted here.');
+  if (!checkPassword(String(body.password || ''), user.password_hash)) fail(400, 'bad_password', 'That password is wrong.');
+  tx(() => {
+    run('DELETE FROM voucher_attempts WHERE user_id = ?', user.id);
+    run('DELETE FROM users WHERE id = ?', user.id);
+  });
+  endSession(req, res);
+  return { ok: true };
+});
+
 /* My List: `on` saves the title, anything else takes it off. */
 route('POST /api/mylist', { auth: true }, ({ body, user }) => {
   const id = typeof body.title_id === 'string' ? body.title_id : '';
@@ -319,7 +333,12 @@ route('POST /api/progress', { auth: true }, ({ body, user }) => {
   const up = db.prepare(`INSERT INTO watch_progress (user_id, title_id, season, episode, pos, dur, done, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (user_id, title_id) DO UPDATE SET season = excluded.season, episode = excluded.episode, pos = excluded.pos, dur = excluded.dur, done = excluded.done, updated_at = excluded.updated_at`);
   const n = v => Math.max(0, Math.round(Number(v) || 0));
-  tx(() => rows.forEach(r => { const id = str(r.title_id, 100); if (id) up.run(user.id, id, n(r.season) || 1, n(r.episode) || 1, n(r.pos), n(r.dur), r.done ? 1 : 0, n(r.updated_at) || Date.now()); }));
+  /* `remove` takes titles off Continue watching. */
+  const gone = (Array.isArray(body.remove) ? body.remove.slice(0, 100) : []).map(id => str(id, 100)).filter(Boolean);
+  tx(() => {
+    rows.forEach(r => { const id = str(r.title_id, 100); if (id) up.run(user.id, id, n(r.season) || 1, n(r.episode) || 1, n(r.pos), n(r.dur), r.done ? 1 : 0, n(r.updated_at) || Date.now()); });
+    gone.forEach(id => run('DELETE FROM watch_progress WHERE user_id = ? AND title_id = ?', user.id, id));
+  });
   return { ok: true };
 });
 
