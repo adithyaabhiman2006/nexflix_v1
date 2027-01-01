@@ -30,6 +30,20 @@ check((await call('session', undefined, old)).user === null, 'the old session (o
 check((await call('login', { email, password: 'rain over the hills' }, 'none=1')).code === 'bad_login', 'the old password no longer works');
 check(!!(await call('login', { email, password: 'a second long password' }, 'none=1')).user, 'the new one does');
 check((await call('mylist', { title_id: 'maya-3d', on: true }, 'none=1')).status === 401, 'nobody signed out can change a list');
+
+/* Likes, and passwords that are too easy to guess. */
+check((await call('like', { title_id: 'maya-3d', on: true })).ok, 'a film can be liked');
+await call('like', { title_id: 'maya-3d', on: true });
+s = await call('session');
+check(Array.isArray(s.likes) && s.likes.length === 1 && s.likes[0].title_id === 'maya-3d' && s.likes[0].liked_at > 0, 'the like is kept once with the account', JSON.stringify(s.likes));
+check((await call('like', { title_id: 'No Such Film!', on: true })).code === 'bad_title', 'a made-up film name cannot be liked');
+await call('like', { title_id: 'maya-3d', on: false }); s = await call('session');
+check(Array.isArray(s.likes) && s.likes.length === 0, 'a like can be taken back', JSON.stringify(s.likes));
+check((await call('like', { title_id: 'maya-3d', on: true }, 'none=1')).status === 401, 'nobody signed out can like a film');
+for (const pw of ['12345678', '        ', 'password', 'Pass Word 1', 'aaaaaaaa', 'QWERTYUI'])
+  check((await call('password', { current: 'a second long password', password: pw })).code === 'easy_password', `the easy password "${pw}" is refused as a new password`);
+check((await call('signup', { name: 'Easy', email: `easy-${Date.now()}@example.com`, password: '12345678' }, 'none=1')).code === 'easy_password', 'and refused when joining');
+check((await call('password', { current: 'wrong one here', password: 'rain over the hills' })).code === 'bad_current', 'a good new password still needs the right current one');
 check((await call('password', { current: 'x', password: 'a second long password' }, 'none=1')).status === 401, 'or a password');
 
 // Continue watching: a title can be taken off again.

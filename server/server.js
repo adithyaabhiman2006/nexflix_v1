@@ -86,6 +86,9 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS my_list (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title_id TEXT NOT NULL, added_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, title_id));
+  CREATE TABLE IF NOT EXISTS likes (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title_id TEXT NOT NULL, liked_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, title_id));
   CREATE TABLE IF NOT EXISTS site_settings (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS voucher_batches (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, reseller TEXT NOT NULL,
@@ -186,6 +189,13 @@ function subRow(uid) {
   if (!s) return null;
   return { status: s.status, trial_used: !!s.trial_used, method: s.method, started_at: s.started_at, period_end: s.period_end, cancel_reason: s.cancel_reason };
 }
+/* A new password must be 8 characters or more, and not one of the first guesses anyone would try. (The same list is in js/ondevice.js.) */
+const EASY_PASSWORDS = ['password', 'password1', 'password12', 'password123', 'passw0rd', '12345678', '123456789', '1234567890', '87654321', '11223344', 'qwertyui', 'qwertyuiop', 'qwerty123', 'abcdefgh', 'abcd1234', '1q2w3e4r', 'iloveyou', 'letmein1', 'welcome1', 'nexflix1', 'nexflix123', 'srilanka', 'srilanka1'];
+function checkNewPassword(pw) {
+  if (pw.length < 8 || pw.length > 200) fail(400, 'weak_password', 'Use at least 8 characters.');
+  const plain = pw.toLowerCase().replace(/\s+/g, '');
+  if (!plain || /^(.)\1*$/.test(plain) || EASY_PASSWORDS.includes(plain)) fail(400, 'easy_password', 'That password is too easy to guess.');
+}
 function account(u) {
   return {
     user: { id: u.id, name: u.name, email: u.email, role: u.role, country: u.country, since: u.created_at },
@@ -193,6 +203,7 @@ function account(u) {
     payments: all('SELECT created_at, method, amount, currency, status, ref FROM payments WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 50', u.id),
     progress: all('SELECT title_id, season, episode, pos, dur, done, updated_at FROM watch_progress WHERE user_id = ?', u.id).map(r => ({ ...r, done: !!r.done })),
     list: all('SELECT title_id, added_at FROM my_list WHERE user_id = ?', u.id),
+    likes: all('SELECT title_id, liked_at FROM likes WHERE user_id = ?', u.id),
   };
 }
 function ensureSub(uid) { run('INSERT OR IGNORE INTO subscriptions (user_id, updated_at) VALUES (?, ?)', uid, Date.now()); }
@@ -210,7 +221,7 @@ route('POST /api/signup', {}, ({ body, res, req }) => {
   const country = validCountry(body.country) ? body.country : 'LK';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'bad_email', 'Please enter a real email address.');
   if (!name) fail(400, 'bad_name', 'Please enter your name.');
-  if (password.length < 8 || password.length > 200) fail(400, 'weak_password', 'Use at least 8 characters.');
+  checkNewPassword(password);
   if (one('SELECT 1 AS x FROM users WHERE email = ?', email)) fail(409, 'exists', 'An account with this email already exists.');
   const uid = crypto.randomUUID();
   tx(() => {
@@ -251,7 +262,7 @@ route('POST /api/reset-request', {}, ({ body, req }) => {
 
 route('POST /api/reset-password', {}, ({ body, res }) => {
   const password = typeof body.password === 'string' ? body.password : '';
-  if (password.length < 8 || password.length > 200) fail(400, 'weak_password', 'Use at least 8 characters.');
+  checkNewPassword(password);
   const t = one('SELECT * FROM reset_tokens WHERE token_hash = ? AND expires_at > ?', sha256(str(body.token, 100)), Date.now());
   if (!t) fail(400, 'bad_token', 'This reset link has expired or was already used. Ask for a new one.');
   tx(() => {
@@ -281,7 +292,7 @@ route('POST /api/profile', { auth: true }, ({ body, user }) => {
 route('POST /api/password', { auth: true }, ({ body, user, res }) => {
   limit('password:' + user.id, 10, 15 * 60000);
   const password = typeof body.password === 'string' ? body.password : '';
-  if (password.length < 8 || password.length > 200) fail(400, 'weak_password', 'Use at least 8 characters.');
+  checkNewPassword(password);
   if (!checkPassword(String(body.current || ''), user.password_hash)) fail(400, 'bad_current', 'Your current password is wrong.');
   tx(() => {
     run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), user.id);
@@ -303,6 +314,18 @@ route('POST /api/account/delete', { auth: true }, ({ body, user, req, res }) => 
     run('DELETE FROM users WHERE id = ?', user.id);
   });
   endSession(req, res);
+  return { ok: true };
+});
+
+/* Likes: `on` marks the title as liked, anything else takes the like back. */
+route('POST /api/like', { auth: true }, ({ body, user }) => {
+  const id = typeof body.title_id === 'string' ? body.title_id : '';
+  if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(id)) fail(400, 'bad_title', 'That title cannot be liked.');
+  if (body.on === true) {
+    const has = one('SELECT 1 AS x FROM likes WHERE user_id = ? AND title_id = ?', user.id, id);
+    if (!has && one('SELECT COUNT(*) AS n FROM likes WHERE user_id = ?', user.id).n >= 500) fail(400, 'list_full', 'You have liked too many titles.');
+    run('INSERT OR IGNORE INTO likes (user_id, title_id, liked_at) VALUES (?, ?, ?)', user.id, id, Date.now());
+  } else run('DELETE FROM likes WHERE user_id = ? AND title_id = ?', user.id, id);
   return { ok: true };
 });
 
