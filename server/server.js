@@ -83,6 +83,9 @@ db.exec(`
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title_id TEXT NOT NULL,
     season INTEGER, episode INTEGER, pos INTEGER, dur INTEGER, done INTEGER, updated_at INTEGER,
     PRIMARY KEY (user_id, title_id));
+  CREATE TABLE IF NOT EXISTS my_list (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title_id TEXT NOT NULL, added_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, title_id));
   CREATE TABLE IF NOT EXISTS site_settings (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS voucher_batches (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, reseller TEXT NOT NULL,
@@ -189,6 +192,7 @@ function account(u) {
     sub: subRow(u.id),
     payments: all('SELECT created_at, method, amount, currency, status, ref FROM payments WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 50', u.id),
     progress: all('SELECT title_id, season, episode, pos, dur, done, updated_at FROM watch_progress WHERE user_id = ?', u.id).map(r => ({ ...r, done: !!r.done })),
+    list: all('SELECT title_id, added_at FROM my_list WHERE user_id = ?', u.id),
   };
 }
 function ensureSub(uid) { run('INSERT OR IGNORE INTO subscriptions (user_id, updated_at) VALUES (?, ?)', uid, Date.now()); }
@@ -269,6 +273,34 @@ route('POST /api/profile', { auth: true }, ({ body, user }) => {
     if (!name) fail(400, 'bad_name');
     run('UPDATE users SET name = ? WHERE id = ?', name, user.id);
   }
+  return { ok: true };
+});
+
+/* The current password is asked for again, so a browser left open is not enough to change it.
+   Every other device is signed out; this one gets a fresh session. */
+route('POST /api/password', { auth: true }, ({ body, user, res }) => {
+  limit('password:' + user.id, 10, 15 * 60000);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (password.length < 8 || password.length > 200) fail(400, 'weak_password', 'Use at least 8 characters.');
+  if (!checkPassword(String(body.current || ''), user.password_hash)) fail(400, 'bad_current', 'Your current password is wrong.');
+  tx(() => {
+    run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), user.id);
+    run('DELETE FROM reset_tokens WHERE user_id = ?', user.id);
+    run('DELETE FROM sessions WHERE user_id = ?', user.id);
+  });
+  startSession(res, user.id);
+  return { ok: true };
+});
+
+/* My List: `on` saves the title, anything else takes it off. */
+route('POST /api/mylist', { auth: true }, ({ body, user }) => {
+  const id = typeof body.title_id === 'string' ? body.title_id : '';
+  if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(id)) fail(400, 'bad_title', 'That title cannot be saved.');
+  if (body.on === true) {
+    const has = one('SELECT 1 AS x FROM my_list WHERE user_id = ? AND title_id = ?', user.id, id);
+    if (!has && one('SELECT COUNT(*) AS n FROM my_list WHERE user_id = ?', user.id).n >= 500) fail(400, 'list_full', 'Your list is full.');
+    run('INSERT OR IGNORE INTO my_list (user_id, title_id, added_at) VALUES (?, ?, ?)', user.id, id, Date.now());
+  } else run('DELETE FROM my_list WHERE user_id = ? AND title_id = ?', user.id, id);
   return { ok: true };
 });
 
