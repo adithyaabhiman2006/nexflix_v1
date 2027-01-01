@@ -129,15 +129,22 @@ function art(ti, size = 'sm', frame = 'wide') {
 let trailerMuted = true;
 const trailersAllowed = () => !matchMedia('(prefers-reduced-motion: reduce)').matches && !(navigator.connection && navigator.connection.saveData);
 function stopVideo(v) { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); }
+/* Runs `fn` once the opening screen has gone (js/loader.js), or at once when it already has. Videos wait
+   for this, so they never compete with the page's own files while the app is opening. */
+function whenOpened(fn) {
+  if (!document.documentElement.classList.contains('nx-loading')) { fn(); return; }
+  window.addEventListener('nx-opened', fn, { once: true });
+}
 function playTrailer(host, ti, { delay = 3000, loop = false, sound = false, onEnd = null } = {}) {
   const none = { stop() {}, pause() {}, resume() {}, running: () => false };
   if (!ti.trailer || !trailersAllowed()) return none;
-  let v = null, started = false, held = false;
+  let v = null, started = false, held = false, stopped = false, timer = 0;
   const shell = host.closest('.hero-slide, .m-hero');
   /* Fades back to the image, so a trailer's dark last frame never stays on screen. */
   const fadeOut = () => { if (v) v.classList.remove('on'); if (shell) shell.classList.remove('trailer-playing'); };
   const finish = () => { started = false; fadeOut(); if (onEnd) onEnd(); };
-  const timer = setTimeout(() => {
+  /* The wait before the video is counted from when the opening screen has gone. */
+  whenOpened(() => { if (!stopped) timer = setTimeout(() => {
     if (!host.isConnected) return;
     v = document.createElement('video');
     v.className = 'trailer-video';
@@ -156,9 +163,9 @@ function playTrailer(host, ti, { delay = 3000, loop = false, sound = false, onEn
     const arts = host.querySelectorAll(':scope > .art');
     arts[arts.length - 1].after(v);
     if (!held) v.play().catch(() => {});
-  }, delay);
+  }, delay); });
   return {
-    stop() { clearTimeout(timer); if (v) stopVideo(v); v = null; started = false; if (shell) shell.classList.remove('trailer-playing'); },
+    stop() { stopped = true; clearTimeout(timer); if (v) stopVideo(v); v = null; started = false; if (shell) shell.classList.remove('trailer-playing'); },
     pause() { held = true; if (v) v.pause(); },
     resume() { held = false; if (v && v.paused && !v.ended) v.play().catch(() => {}); },
     running: () => started && !!v && !v.paused,
@@ -503,6 +510,46 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => {
   const f = e.target.closest('[data-form]');
   if (f && FORMS[f.dataset.form]) { e.preventDefault(); FORMS[f.dataset.form](f, e); }
+});
+/* A form with something missing or wrong says so in its own words, in the page's language, above its
+   button. The browser's own pop-up note is in English only, and the phone app does not show it at all,
+   which left the button looking dead. */
+function fieldProblem(el) {
+  const v = el.validity, kind = el.type === 'email' ? 'email' : el.type === 'password' ? 'password' : el.type === 'radio' ? 'radio' : el.name;
+  if (v.valueMissing) {
+    return ({
+      email: L('Enter your email address.', 'ඔබගේ විද්‍යුත් තැපැල් ලිපිනය ඇතුළත් කරන්න.'),
+      password: L('Enter your password.', 'ඔබගේ මුරපදය ඇතුළත් කරන්න.'),
+      name: L('Enter your name.', 'ඔබගේ නම ඇතුළත් කරන්න.'),
+      code: L('Enter your voucher code.', 'ඔබගේ වවුචර් කේතය ඇතුළත් කරන්න.'),
+      phone: L('Enter your Dialog mobile number.', 'ඔබගේ ඩයලොග් දුරකථන අංකය ඇතුළත් කරන්න.'),
+      otp: L('Enter the 6-digit code.', 'ඉලක්කම් 6ක කේතය ඇතුළත් කරන්න.'),
+      radio: L('Choose one of the answers.', 'එක් පිළිතුරක් තෝරන්න.'),
+    })[kind] || L('Fill in the empty box.', 'හිස් කොටුව පුරවන්න.');
+  }
+  if (v.typeMismatch && kind === 'email') return L('That email address is not complete. It should look like name@example.com.', 'විද්‍යුත් තැපැල් ලිපිනය සම්පූර්ණ නැත. එය name@example.com වැනි විය යුතුය.');
+  if (v.tooShort) return L(`Use at least ${el.minLength} characters.`, `අවම වශයෙන් අකුරු ${el.minLength}ක් භාවිත කරන්න.`);
+  if (v.patternMismatch && kind === 'phone') return L('Enter a Dialog number like 0771234567.', '0771234567 වැනි ඩයලොග් අංකයක් ඇතුළත් කරන්න.');
+  return el.validationMessage || L('Check this box and try again.', 'මෙම කොටුව පරීක්ෂා කර නැවත උත්සාහ කරන්න.');
+}
+document.addEventListener('invalid', e => {
+  const el = e.target, f = el.form;
+  if (!f || !f.matches('[data-form]')) return;
+  e.preventDefault();
+  if (f.querySelector('input:invalid, select:invalid, textarea:invalid') !== el) return; /* the first problem only */
+  let box = $('.form-err', f);
+  if (!box) {
+    box = document.createElement('div'); box.className = 'form-err'; box.setAttribute('role', 'alert');
+    const btn = $('button:not([type=button])', f);
+    if (btn) btn.before(box); else f.appendChild(box);
+  }
+  box.textContent = fieldProblem(el); box.dataset.field = '1';
+  el.focus();
+}, true);
+/* That message goes away as soon as the person starts to put it right. */
+document.addEventListener('input', e => {
+  const box = e.target.form && e.target.form.matches('[data-form]') ? $('.form-err', e.target.form) : null;
+  if (box && box.dataset.field) { box.textContent = ''; delete box.dataset.field; }
 });
 document.addEventListener('change', e => {
   const c = e.target.closest('[data-change]');

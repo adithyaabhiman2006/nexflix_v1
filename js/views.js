@@ -24,6 +24,7 @@ function viewWelcome() {
           <label class="sr" for="landing-email">${esc(t('emailPh'))}</label>
           <input class="input" id="landing-email" type="email" required placeholder="${esc(t('emailPh'))}" autocomplete="email">
           <button class="btn btn-primary btn-lg">${esc(t('startTrial'))}</button>
+          <div class="form-err" role="alert"></div>
         </form>
       </div>
     </section>
@@ -82,10 +83,12 @@ function homeRow(key) {
 }
 
 /* Hero */
+/* Only the first slide's picture is loaded with the page. The others follow by themselves, so the
+   opening screen does not wait for every banner. */
 function heroSlides(list) {
   return `<section class="hero" aria-label="${esc(L('Featured', 'විශේෂාංග'))}">
     ${list.map((ti, i) => `<div class="hero-slide ${i === 0 ? 'on' : ''}" data-id="${ti.id}" ${i ? 'aria-hidden="true"' : ''}>
-      <div class="hero-art">${art(ti, 'lg')}${ti.poster && ti.wide ? art(ti, 'lg', 'tall') : ''}</div>
+      <div class="hero-art">${art(ti, i ? 'sm' : 'lg')}${ti.poster && ti.wide ? art(ti, i ? 'sm' : 'lg', 'tall') : ''}</div>
       ${trailerSoundBtn(ti)}
       <div class="hero-body" style="z-index:2">
         <div class="hero-kicker">${ti.isNew ? `<span class="tag-new">${esc(isSeries(ti) ? L('New series', 'නව කතා මාලාව') : ti.cat === 'cinema' ? L('New film', 'නව චිත්‍රපටය') : L('New', 'අලුත්'))}</span>` : esc(catName(ti.cat))}</div>
@@ -394,7 +397,7 @@ ACTIONS.shareTitle = el => {
 /* Sign in, sign up, reset */
 /* Sign-in pages: film artwork on the left, the form on the right. */
 function authShell(inner) {
-  return `<div class="auth-split"><div class="auth-art" aria-hidden="true"><img src="assets/banners/vijayaba-kollaya.jpg" alt=""></div>
+  return `<div class="auth-split"><div class="auth-art" aria-hidden="true"><img src="assets/banners/vijayaba-kollaya.jpg" alt="" loading="lazy" decoding="async"></div>
     <div class="auth-side"><div class="auth-card">${inner}</div></div></div>`;
 }
 function viewLogin() {
@@ -460,10 +463,11 @@ FORMS.reset = async f => {
   const email = f.email.value.trim();
   let r;
   try { r = await api('reset-request', { email }); } catch (e) { formBusy(f, false); formErr(f, authMessage(e)); return; }
-  /* In the phone app the account lives on the phone and no email exists, so the new-password page opens straight away. */
+  /* In the phone app the account lives on the phone and no email exists, so the new-password page opens straight away.
+     The message for any other email does not say whether an account uses it. */
   if (ON_DEVICE) {
     if (r.token) go('#/new-password?token=' + r.token);
-    else { formBusy(f, false); formErr(f, L('No account on this phone uses that email.', 'මෙම දුරකථනයේ එම ඊමේල් සහිත ගිණුමක් නැත.')); }
+    else { formBusy(f, false); formErr(f, L('We couldn’t reset a password for that email. Check the spelling and try again.', 'එම විද්‍යුත් තැපෑලට මුරපදයක් යළි සැකසිය නොහැකි විය. අකුරු නිවැරදිදැයි බලා නැවත උත්සාහ කරන්න.')); }
     return;
   }
   checkEmailCard(L(`If an account exists for ${email}, a reset link is ready. This website runs on your own computer and sends no email: the link is shown in the black Nexflix server window, and saved in data/password-reset-links.txt.`,
@@ -480,20 +484,22 @@ FORMS.newPassword = async f => {
 
 /* Simple pages */
 const INFO = {
-  about: ['ftAbout', 'Nexflix brings Sri Lankan programmes and Sinhala-dubbed entertainment to viewers in Sri Lanka, Sri Lankans abroad and anyone interested in Sri Lanka.'],
-  help: ['ftHelp', 'Help articles will be published here.'],
-  contact: ['ftContact', 'General support, billing support and copyright complaints will each have a named contact and a reply-time promise.'],
-  terms: ['ftTerms', 'Placeholder. Terms of service need review by a lawyer before launch.'],
-  privacy: ['ftPrivacy', 'Placeholder. The privacy policy needs review by a lawyer before launch.'],
-  cookies: ['ftCookies', 'Placeholder. A cookie policy with a consent banner applies to UK and EU viewers.'],
-  refunds: ['ftRefund', 'Placeholder. The refund and cancellation policy needs review by a lawyer before launch.'],
-  copyright: ['ftCopyright', 'Placeholder. Copyright owners will be able to send takedown requests here.'],
-  ratings: ['ftRatings', 'Titles are rated PG, 12+ or 15+. Rating rules and parental guidance will be published here.'],
+  about: ['ftAbout', 'Nexflix brings Sri Lankan programmes and Sinhala-dubbed entertainment to viewers in Sri Lanka, Sri Lankans abroad and anyone interested in Sri Lanka.',
+    'Nexflix ශ්‍රී ලංකාවේ නරඹන්නන්ට, විදෙස්ගත ශ්‍රී ලාංකිකයන්ට සහ ශ්‍රී ලංකාව ගැන උනන්දුවක් දක්වන ඕනෑම කෙනෙකුට ශ්‍රී ලාංකේය වැඩසටහන් සහ සිංහල හඬකැවූ විනෝදාස්වාදය ගෙන එයි.'],
+  help: ['ftHelp', 'Help articles will be published here.', 'උදව් ලිපි මෙහි පළ කෙරේ.'],
+  contact: ['ftContact', 'General support, billing support and copyright complaints will each have a named contact and a reply-time promise.',
+    'සාමාන්‍ය සහාය, ගෙවීම් සහාය සහ ප්‍රකාශන හිමිකම් පැමිණිලි යන එක් එක් කටයුත්තට නම් කළ සම්බන්ධතාවක් සහ පිළිතුරු දෙන කාලය පිළිබඳ පොරොන්දුවක් ලැබේ.'],
+  terms: ['ftTerms', 'Placeholder. Terms of service need review by a lawyer before launch.', 'තාවකාලික පෙළකි. සේවා නියමයන් දියත් කිරීමට පෙර නීතිඥයෙකු විසින් සමාලෝචනය කළ යුතුය.'],
+  privacy: ['ftPrivacy', 'Placeholder. The privacy policy needs review by a lawyer before launch.', 'තාවකාලික පෙළකි. පෞද්ගලිකත්ව ප්‍රතිපත්තිය දියත් කිරීමට පෙර නීතිඥයෙකු විසින් සමාලෝචනය කළ යුතුය.'],
+  cookies: ['ftCookies', 'Placeholder. A cookie policy with a consent banner applies to UK and EU viewers.', 'තාවකාලික පෙළකි. එක්සත් රාජධානියේ සහ යුරෝපා සංගමයේ නරඹන්නන්ට, කැමැත්ත විමසන දැන්වීමක් සහිත කුකී ප්‍රතිපත්තියක් අදාළ වේ.'],
+  refunds: ['ftRefund', 'Placeholder. The refund and cancellation policy needs review by a lawyer before launch.', 'තාවකාලික පෙළකි. මුදල් ආපසු දීම සහ අවලංගු කිරීමේ ප්‍රතිපත්තිය දියත් කිරීමට පෙර නීතිඥයෙකු විසින් සමාලෝචනය කළ යුතුය.'],
+  copyright: ['ftCopyright', 'Placeholder. Copyright owners will be able to send takedown requests here.', 'තාවකාලික පෙළකි. ප්‍රකාශන හිමිකම් හිමියන්ට ඉවත් කිරීමේ ඉල්ලීම් මෙතැනින් යැවිය හැකි වේ.'],
+  ratings: ['ftRatings', 'Titles are rated PG, 12+ or 15+. Rating rules and parental guidance will be published here.', 'මාතෘකා PG, 12+ හෝ 15+ ලෙස ශ්‍රේණිගත කෙරේ. ශ්‍රේණිගත කිරීමේ නීති සහ දෙමාපිය මඟපෙන්වීම මෙහි පළ කෙරේ.'],
 };
 function viewInfo(page) {
   const p = INFO[page];
   if (!p) return viewNotFound();
-  app().innerHTML = `<div class="page page-narrow"><h1 class="page-title">${esc(t(p[0]))}</h1><p class="page-sub" style="font-size:18px">${esc(p[1])}</p></div>`;
+  app().innerHTML = `<div class="page page-narrow"><h1 class="page-title">${esc(t(p[0]))}</h1><p class="page-sub" style="font-size:18px">${esc(L(p[1], p[2]))}</p></div>`;
 }
 function viewNotFound() {
   app().innerHTML = `<div class="page err-page"><div class="err-num" aria-hidden="true">404</div>

@@ -1153,3 +1153,16 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   .btn:active, .chip:active, .pay-opt:active, .acct-nav a:active, .card:active, .rank-poster:active, .nav-icon:active, .lang-btn:active, .avatar:active, .mobile-tabs a:active svg { transform: none; }
   .mobile-tabs a::before, .mobile-tabs a svg { transition: none; }
 }
+
+/* Tapping. A link inside a line of words gets a taller area to tap; the padding is taken back by the
+   margin, so the words around it stay where they were. */
+.auth-links a, .auth-row .link, .plan-fine a, .acct-foot .link, .field-hint .link { display: inline-block; padding: 10px 6px; margin: -10px -6px; }
+.bright .link { margin: -10px -6px -10px -2px; }
+.brand { padding: 11px 0; margin: -11px 0; }
+/* The first page's sign-up line: its message sits under the box and the button. */
+.signup-inline { flex-wrap: wrap; }
+.signup-inline .form-err { flex: 0 0 100%; min-height: 0; margin: 0; text-align: left; }
+.signup-inline .form-err:empty { display: none; }
+.pay-other { margin-top: 8px; }
+/* In the player, a message sits above the row of buttons instead of on it. */
+body:has(#player) .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
