@@ -28,7 +28,7 @@ async function connect() {
   let pid = '';
   for (let i = 0; i < 40 && !pid; i++) { try { pid = adb('shell', 'pidof', ID); } catch (e) { await sleep(250); } }
   adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 240; i++) { // up to a minute: a slow emulator can take half of that to open the app
     const pages = await fetch(`http://127.0.0.1:${PORT}/json`).then(r => r.json()).catch(() => []);
     const p = pages.find(x => x.url.startsWith('https://appassets.androidplatform.net/'));
     if (p) {
@@ -242,6 +242,10 @@ const widths = await js(`JSON.stringify([...document.querySelectorAll('.p-ctrls 
 check(JSON.parse(widths).length === 8 && JSON.parse(widths).every(w => w >= 38), 'the eight player buttons are wide enough for a thumb', widths);
 await finger('#p-settings');
 const menuWasOpen = await js(`!!document.querySelector('#p-panel-slot .p-panel')`);
+// The whole menu must be on the screen, with nothing left to scroll to.
+const menuFit = `(() => { const p = document.querySelector('#p-panel-slot .p-panel'); if (!p) return 'no menu'; const r = p.getBoundingClientRect(); return JSON.stringify({ ok: p.scrollHeight <= p.clientHeight + 2 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, needs: p.scrollHeight, has: p.clientHeight, sleep: p.querySelectorAll('[data-sleep]').length }); })()`;
+const fitUp = await js(menuFit);
+check(/"ok":true/.test(fitUp) && /"sleep":4/.test(fitUp), 'the whole player menu is on the screen, with the sleep timer', fitUp);
 shot('6b-player-menu');
 await backButton();
 check(menuWasOpen && await js(`location.hash.startsWith('#/watch/wes') && !document.querySelector('#p-panel-slot .p-panel')`), 'Back closes the player menu and the video stays', `${menuWasOpen} ${await js('location.hash')}`);
@@ -268,6 +272,30 @@ await tapPicture(0.82, 2);
 const c2 = await js(clockNow);
 check(c2 - c1 >= 9 && c2 - c1 <= 13 && await js(`document.querySelector('#player').classList.contains('playing')`), 'a double tap on the right jumps 10 seconds ahead', `${c1} -> ${c2}`);
 shot('6c-player-title');
+// Lock: touches and the Back button do nothing until Unlock is tapped.
+await finger('#p-lock');
+check(await js(`document.querySelector('#player').classList.contains('locked')`), 'the lock button locks the player');
+await tapPicture(0.5);
+await backButton();
+check(await js(`location.hash.startsWith('#/watch/wes') && document.querySelector('#player').classList.contains('locked') && document.querySelector('#player').classList.contains('playing')`), 'a touch and the Back button leave a locked player playing', await js(`location.hash + ' ' + document.querySelector('#player').className`));
+await sleep(400); shot('6d-player-locked');
+await tapPicture(0.5); // Unlock shows for a few seconds after a touch
+await finger('#p-unlock');
+check(await js(`!document.querySelector('#player').classList.contains('locked')`), 'Unlock gives the buttons back');
+// Sideways, the menu has much less height: it must still fit.
+const sidewaysMenu = async name => {
+  await js(`document.querySelector('#p-full').click()`, true);
+  await until(`innerWidth > innerHeight && !!document.fullscreenElement`, 'full screen turns the phone sideways');
+  await sleep(700);
+  await finger('#p-settings');
+  const fit = await js(menuFit);
+  check(/"ok":true/.test(fit), name, fit);
+  await sleep(300); shot(name.includes('large') ? '9d-large-text-menu-sideways' : '6e-player-menu-sideways');
+  await backButton();
+  await backButton();
+  await until(`innerWidth < innerHeight && !document.fullscreenElement`, 'Back leaves the menu, then full screen');
+};
+await sidewaysMenu('the whole player menu fits a phone held sideways');
 await js(`location.hash = '#/watch/ayu/1/1'`);
 await until(`!!document.querySelector('#player.playing') && !document.querySelector('#p-eps')`, 'film player');
 await sleep(1500);
@@ -317,6 +345,19 @@ try {
   check(JSON.parse(pay).off === 0 && JSON.parse(pay).reference && !JSON.parse(pay).wide, 'every part of a payment is on the screen, with its reference', pay);
   await js(`document.querySelector('.pay-table').scrollIntoView({ block: 'center' })`);
   await sleep(500); shot('9b-large-text-payments');
+  // Sinhala words are longer: on the home banner they must start under the picture, and a card's label must stay clear of its cross.
+  await js(`(() => { store.lang = 'si'; save(); applyPrefs(); location.hash = '#/'; route(true); })()`);
+  await until(`!!document.querySelector('.hero-slide') && !!document.querySelector('#row-continue .card-x')`, 'home in Sinhala');
+  await sleep(600);
+  const banner = await js(`JSON.stringify([...document.querySelectorAll('.hero-slide')].map(sl => Math.round(sl.querySelector('.hero-art').getBoundingClientRect().bottom - sl.querySelector('.hero-body').getBoundingClientRect().top)))`);
+  check(JSON.parse(banner).length > 0 && JSON.parse(banner).every(v => v <= 2), 'in Sinhala and large text, the banner words start under the picture', banner);
+  shot('9c-large-text-sinhala-home');
+  const tag = await js(`(() => { const c = document.querySelector('#row-continue .card'); const t = c.querySelector('.card-tag'), x = c.nextElementSibling; if (!t || !x) return 'missing'; const a = t.getBoundingClientRect(), b = x.getBoundingClientRect(); return JSON.stringify({ clear: a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom, inside: a.right <= c.getBoundingClientRect().right + 1 }); })()`);
+  check(/"clear":true/.test(tag) && /"inside":true/.test(tag), 'the time-left label is clear of the cross', tag);
+  await js(`(() => { store.lang = 'en'; save(); applyPrefs(); route(true); })()`);
+  await js(`location.hash = '#/watch/wes/1/1'`);
+  await until(`!!document.querySelector('#player.playing') && !!document.querySelector('#p-eps')`, 'episode player in large text');
+  await sidewaysMenu('the whole player menu fits sideways in large text');
 } finally {
   adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0');
 }
