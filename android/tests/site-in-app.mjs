@@ -831,6 +831,14 @@ if (await page.$('#p-unlock')) { await page.tap('#p-unlock'); await sleep(400); 
 await finger(180, 250); await sleep(700);
 check(await page.$eval('#player', p => !p.classList.contains('locked') && p.classList.contains('paused')), 'after Unlock, a touch pauses again');
 await backKey();
+// A menu left open for a while, then closed with Back: the buttons must still hide by themselves afterwards.
+await open('#/'); await open('#/watch/wes/1/1');
+await page.waitForFunction(() => document.querySelector('#player.playing'), { timeout: 5000 }).catch(() => {});
+await page.tap('#p-settings');
+await sleep(3600);
+await page.evaluate(() => deviceBack());
+await page.waitForFunction(() => document.querySelector('#player.playing.idle'), { timeout: 4500 }).catch(() => {});
+check(await page.$eval('#player', p => p.classList.contains('idle') && !document.querySelector('#p-panel-slot .p-panel')), 'after Back closes a menu, the player buttons hide again by themselves', await page.$eval('#player', p => p.className));
 
 await page.evaluate(() => { store.autoNext = false; save(); });
 await open('#/'); await open('#/watch/wes/1/1');

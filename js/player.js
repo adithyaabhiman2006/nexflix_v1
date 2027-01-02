@@ -35,8 +35,10 @@ function closePlayerPanel() {
   if (!slot || !slot.firstElementChild) return false;
   slot.innerHTML = ''; slot.dataset.kind = '';
   const b = $('#p-settings'); if (b) b.classList.remove('on');
+  playerWake(); /* the buttons hide again a moment after the menu has gone */
   return true;
 }
+let playerWake = () => {};
 
 function viewWatch(id, seg1, seg2) {
   const ti = getTitle(id);
@@ -146,6 +148,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => { if (playing && !$('#p-panel-slot').firstElementChild) root.classList.add('idle'); }, 3000);
   }
+  playerWake = wake;
   function seek(to) { pos = Math.max(0, Math.min(dur - 0.5, to)); if (clip) clip.currentTime = pos; nextDismissed = false; if (dur - pos > 15) $('#p-next-slot').innerHTML = ''; paint(); persist(true); }
   function goNext() {
     store.progress[ti.id] = { s: nxt.s, e: nxt.e, pos: 0, dur: 60, ts: Date.now(), done: false };
@@ -343,7 +346,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
 
   CLEAN.push(() => {
     clearInterval(tick); clearTimeout(idleTimer); clearTimeout(startTimer); clearTimeout(tapTimer); clearTimeout(unlockTimer);
-    playerLockedBack = () => false;
+    playerLockedBack = () => false; playerWake = () => {};
     window.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onHide);
     if (clip) { const video = clip; clip = null; stopVideo(video); }
