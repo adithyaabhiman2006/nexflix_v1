@@ -63,7 +63,7 @@ const ICON_PATHS = {
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>',
-  thumb: '<path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zm0 0 4-8a2.5 2.5 0 0 1 2.5 2.5V9h5a2 2 0 0 1 2 2.3l-1.1 7A2 2 0 0 1 17.4 20H7"/>',
+  heart: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
   eyeOff: '<path d="M3 3l18 18M10.7 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.4 17.4 0 0 1-3.1 4M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7c1.6 0 3.1-.4 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   share: '<circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="m8.4 10.8 7.2-3.6M8.4 13.2l7.2 3.6"/>',
   film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 9.5h5M3 14.5h5M16 9.5h5M16 14.5h5"/>',
@@ -281,11 +281,12 @@ ACTIONS.toggleList = async el => {
   toast(on ? L('Added to My List', 'මගේ ලැයිස්තුවට එක් කළා') : L('Removed from My List', 'මගේ ලැයිස්තුවෙන් ඉවත් කළා'));
 };
 
-/* Likes: a thumbs-up on a film's page, remembered with the account. */
-const likeBtnInner = on => `${icon('thumb')}${esc(on ? L('Liked', 'කැමති කළා') : L('Like', 'කැමතියි'))}`;
+/* Likes: a heart on a film's page, empty until tapped, then filled. Remembered with the account. */
+const likeLabel = on => (on ? L('Liked. Tap to take the like back', 'කැමති කළා. ඉවත් කිරීමට තට්ටු කරන්න') : L('Like', 'කැමතියි'));
+const likeBtn = (id, on) => `<button class="btn btn-ghost btn-lg like-btn" data-act="toggleLike" data-id="${id}" aria-pressed="${!!on}" aria-label="${esc(likeLabel(on))}" title="${esc(likeLabel(on))}">${icon('heart', 'heart')}</button>`;
 ACTIONS.toggleLike = async el => {
   const id = el.dataset.id, on = !store.likes[id];
-  const show = v => { if (v) store.likes[id] = Date.now(); else delete store.likes[id]; if (el.isConnected) { el.innerHTML = likeBtnInner(v); el.setAttribute('aria-pressed', v); } };
+  const show = v => { if (v) store.likes[id] = Date.now(); else delete store.likes[id]; if (el.isConnected) { el.setAttribute('aria-pressed', v); el.setAttribute('aria-label', likeLabel(v)); el.title = likeLabel(v); } };
   show(on);
   try { await api('like', { title_id: id, on }); }
   catch (e) { show(!on); toast(L('Could not save. Please try again.', 'සුරැකීමට නොහැකි විය. නැවත උත්සාහ කරන්න.')); }

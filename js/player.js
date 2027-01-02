@@ -7,6 +7,7 @@ const QUALITIES = () => [
   ['saver', L('Data saver', 'දත්ත ඉතිරිය')],
 ];
 /* Playback speeds. A saved value that is not one of these plays at the usual speed. */
+const qualityName = () => (QUALITIES().find(q => q[0] === store.quality) || QUALITIES()[0])[1];
 const SPEEDS = [0.75, 1, 1.25, 1.5];
 const speedNow = () => (SPEEDS.includes(store.speed) ? store.speed : 1);
 const speedName = v => (v === 1 ? L('Normal', 'සාමාන්‍ය') : `${v}×`);
@@ -34,7 +35,7 @@ function closePlayerPanel() {
   const slot = $('#p-panel-slot');
   if (!slot || !slot.firstElementChild) return false;
   slot.innerHTML = ''; slot.dataset.kind = '';
-  const b = $('#p-settings'); if (b) b.classList.remove('on');
+  $$('#p-settings, #p-quality').forEach(b => b.classList.remove('on'));
   playerWake(); /* the buttons hide again a moment after the menu has gone */
   return true;
 }
@@ -62,6 +63,7 @@ function viewWatch(id, seg1, seg2) {
       <a class="p-btn" href="${back}" data-act="back" aria-label="${esc(L('Back', 'ආපසු'))}">${icon('back')}</a>
       <div class="p-title">${esc(heading)}<small>${esc([altNm(ti), sub].filter(Boolean).join(' · '))}</small></div>
       <span class="demo-tag">${esc(ON_DEVICE ? L('Sample only. The real video has not been added yet.', 'ආදර්ශනයක් පමණි. සැබෑ වීඩියෝව තවම එක් කර නැත.') : L('Demo playback, no video file', 'ආදර්ශන වාදනය, වීඩියෝ ගොනුවක් නැත'))}</span>
+      <button class="p-qual" id="p-quality"></button>
       <button class="p-btn" id="p-lock" aria-label="${esc(L('Lock the screen', 'තිරය අගුළු දමන්න'))}">${icon('lock')}</button>
     </div>
     <div class="p-center" id="p-center"></div>
@@ -83,7 +85,7 @@ function viewWatch(id, seg1, seg2) {
     <button class="p-unlock" id="p-unlock" hidden>${icon('unlock')}<span>${esc(L('Unlock', 'අගුළු හරින්න'))}</span></button>
     ${block ? `<div class="p-block"><div>${block}</div></div>` : ''}
   </div>`;
-  if (block) { $('.p-bottom').style.display = 'none'; $('.demo-tag').remove(); $('#p-lock').remove(); return; }
+  if (block) { $('.p-bottom').style.display = 'none'; $('.demo-tag').remove(); $('#p-quality').remove(); $('#p-lock').remove(); return; }
   startPlayer(ti, { trailer, s, e, ep });
 }
 
@@ -219,7 +221,13 @@ function startPlayer(ti, { trailer, s, e, ep }) {
     if (slot.dataset.kind === kind && slot.firstElementChild) { close(); return; }
     slot.dataset.kind = kind;
     $('#p-settings').classList.toggle('on', kind === 'settings');
-    if (kind === 'settings') {
+    $('#p-quality').classList.toggle('on', kind === 'quality');
+    const pickQuality = () => $$('[data-q]', slot).forEach(b => { b.onclick = () => { store.quality = b.dataset.q; save(); paintQuality(); close(); toast(`${L('Quality', 'ගුණත්වය')}: ${qualityName()}`); }; });
+    if (kind === 'quality') {
+      /* The quality button at the top opens this short list, right under itself. */
+      slot.innerHTML = `<div class="p-panel p-panel-3 p-panel-q"><div class="pp-quality"><h4>${esc(L('Video quality', 'වීඩියෝ ගුණත්වය'))}</h4>${QUALITIES().map(o => `<button data-q="${o[0]}" class="${store.quality === o[0] ? 'sel' : ''}" aria-pressed="${store.quality === o[0]}">${store.quality === o[0] ? '<i class="tick">✓ </i>' : ''}${esc(o[1])}</button>`).join('')}</div></div>`;
+      pickQuality();
+    } else if (kind === 'settings') {
       /* Each kind of choice is a short row of buttons, so the whole menu fits a small or sideways phone. A tick marks each current choice. */
       const opt = (attr, val, label, on) => `<button data-${attr}="${val}" class="${on ? 'sel' : ''}" aria-pressed="${on}">${on ? '<i class="tick">✓ </i>' : ''}${esc(label)}</button>`;
       slot.innerHTML = `<div class="p-panel p-panel-3">
@@ -234,7 +242,7 @@ function startPlayer(ti, { trailer, s, e, ep }) {
       $$('[data-speed]', slot).forEach(b => { b.onclick = () => { store.speed = Number(b.dataset.speed); save(); if (clip) clip.playbackRate = speedNow(); paintSpeed(); close(); toast(`${L('Speed', 'වේගය')}: ${speedName(speedNow())}`); }; });
       $$('[data-sleep]', slot).forEach(b => { b.onclick = () => { sleepMins = Number(b.dataset.sleep); sleepAt = sleepMins ? Date.now() + sleepMins * 60000 : 0; close(); toast(`${L('Sleep timer', 'නින්දේ ටයිමරය')}: ${sleepName(sleepMins)}`); }; });
       $$('[data-sub]', slot).forEach(b => { b.onclick = () => { store.subLang = b.dataset.sub; save(); close(); paint(); }; });
-      $$('[data-q]', slot).forEach(b => { b.onclick = () => { store.quality = b.dataset.q; save(); close(); toast(`${L('Quality', 'ගුණත්වය')}: ${b.textContent.replace('✓ ', '')}`); }; });
+      pickQuality();
     } else {
       slot.innerHTML = `<div class="p-panel"><h4>${esc(t('season', { n: s }))}</h4>${episodes(ti, s).map(x => x.releaseAt
         ? `<button disabled style="opacity:.55">${esc(t('episode', { n: x.n }))}</button>`
@@ -290,6 +298,10 @@ function startPlayer(ti, { trailer, s, e, ep }) {
   muteBtn.onclick = () => { muted = !muted; if (clip) clip.muted = muted; muteBtn.innerHTML = icon(muted ? 'mute' : 'volume'); };
   scrub.addEventListener('input', () => { seek((Number(scrub.value) / 1000) * dur); });
   $('#p-settings').onclick = () => togglePanel('settings');
+  /* The quality button shows the current choice. */
+  function paintQuality() { const b = $('#p-quality'); b.textContent = qualityName(); b.setAttribute('aria-label', `${L('Video quality', 'වීඩියෝ ගුණත්වය')}: ${qualityName()}`); }
+  paintQuality();
+  $('#p-quality').onclick = () => togglePanel('quality');
   const eps = $('#p-eps'); if (eps) eps.onclick = () => togglePanel('eps');
   const nb = $('#p-next-btn'); if (nb) nb.onclick = goNext;
   $('#p-full').onclick = () => {

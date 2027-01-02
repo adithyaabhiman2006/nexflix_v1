@@ -763,9 +763,15 @@ check(await page.evaluate(() => !!store.progress.wes && store.progress.wes.pos =
 await open('#/title/wes');
 const like = await page.$('[data-act=toggleLike]');
 check(!!like && await page.$eval('[data-act=toggleLike]', b => b.getAttribute('aria-pressed')).catch(() => '') === 'false', 'a film page has a Like button');
+// The Like button is a heart and nothing else: empty until the film is liked, filled after.
+const heart = () => page.evaluate(() => { const b = document.querySelector('[data-act=toggleLike]'); const h = b && b.querySelector('svg.heart'); return JSON.stringify({ heart: !!h, words: b ? b.textContent.trim() : '?', label: b ? b.getAttribute('aria-label') || '' : '', filled: !!h && getComputedStyle(h).fill !== 'none', size: b ? Math.round(Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)) : 0 }); });
+const heartBefore = JSON.parse(await heart());
+check(heartBefore.heart && heartBefore.words === '' && /like/i.test(heartBefore.label) && !heartBefore.filled && heartBefore.size >= 44, 'the Like button is an empty heart, with no words', JSON.stringify(heartBefore));
 if (like) { await tapMid('[data-act=toggleLike]'); await sleep(300); }
 await page.evaluate(() => refreshAccount()); await redraw();
 check(await page.evaluate(() => !!(store.likes && store.likes.wes)) && await page.$eval('[data-act=toggleLike]', b => b.getAttribute('aria-pressed')).catch(() => '') === 'true', 'a like is remembered with the account');
+check(JSON.parse(await heart()).filled, 'a liked film has a filled heart', await heart());
+await page.$eval('[data-act=toggleLike]', el => el.scrollIntoView({ block: 'center' })); await sleep(200);
 await shot('30-like');
 check(!(await call('like', { title_id: 'wes', on: false })).failed && await page.evaluate(async () => { await refreshAccount(); return !store.likes.wes; }), 'and can be taken back');
 
@@ -817,6 +823,37 @@ await shot('33-speed-sign');
 await page.$eval('#p-settings', b => b.click()); await sleep(300);
 await page.$eval('#p-panel-slot [data-speed="1"]', b => b.click()); await sleep(300);
 check(await page.evaluate(() => { const b = document.querySelector('#p-speed-badge'); return !b || b.getBoundingClientRect().width === 0; }), 'and no sign at normal speed');
+
+// The quality button: in the player's top bar, for films and for trailers.
+const qBtn = () => page.evaluate(() => { const b = document.querySelector('#p-quality'); if (!b) return JSON.stringify({ there: false }); const r = b.getBoundingClientRect(), hit = (x, y) => { const q = y.getBoundingClientRect(), a = x.getBoundingClientRect(); return !(a.right <= q.left || a.left >= q.right || a.bottom <= q.top || a.top >= q.bottom); };
+  return JSON.stringify({ there: true, text: b.textContent.trim(), on: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.width >= 44 && r.height >= 38, clear: ['#p-lock', '.p-title', '.demo-tag', '.p-top .p-btn[data-act=back]'].every(s => !document.querySelector(s) || !hit(b, document.querySelector(s))) }); });
+await page.evaluate(() => { store.quality = '720'; save(); route(true); }); await sleep(500);
+await page.waitForFunction(() => document.querySelector('#player.playing'), { timeout: 5000 }).catch(() => {});
+for (const [w, h] of [[360, 640], [320, 568]]) {
+  await phone(w, h); await sleep(250);
+  const q = JSON.parse(await qBtn());
+  check(q.there && q.text === '720p' && q.on && q.clear, `the player has a quality button that shows the quality, at ${w}x${h}`, JSON.stringify(q));
+}
+await phone(360, 640); await sleep(250);
+if (await page.$('#p-quality')) { await page.tap('#p-quality'); await sleep(300); }
+const qMenu = await page.evaluate(() => { const p = document.querySelector('#p-panel-slot .p-panel'); if (!p) return 'no menu'; const r = p.getBoundingClientRect(); return JSON.stringify({ choices: p.querySelectorAll('[data-q]').length, other: p.querySelectorAll('[data-speed], [data-sub], [data-sleep]').length, chosen: (p.querySelector('[data-q].sel') || {}).dataset ? p.querySelector('[data-q].sel').dataset.q : '', fits: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && p.scrollHeight <= p.clientHeight + 2 }); });
+check(/"choices":5/.test(qMenu) && /"other":0/.test(qMenu) && /"chosen":"720"/.test(qMenu) && /"fits":true/.test(qMenu), 'a tap on it lists the five qualities and nothing else', qMenu);
+await shot('33b-quality-button');
+if (await page.$('#p-panel-slot [data-q="480"]')) { await page.tap('#p-panel-slot [data-q="480"]'); await sleep(300); }
+check(await page.evaluate(() => store.quality === '480' && !document.querySelector('#p-panel-slot .p-panel') && (document.querySelector('#p-quality') || {}).textContent.trim() === '480p') && /480p/.test(await text('#toast')), 'choosing one saves it, says so, and the button shows it', await text('#toast'));
+if (await page.$('#p-quality')) { await page.tap('#p-quality'); await sleep(300); }
+const qOpen = !!(await page.$('#p-panel-slot .p-panel [data-q]'));
+await page.evaluate(() => deviceBack()); await sleep(400);
+check(qOpen && await page.evaluate(() => !document.querySelector('#p-panel-slot .p-panel') && location.hash.startsWith('#/watch/wes')), 'the Back button closes the quality list and the film stays', `${qOpen} ${await hashNow()}`);
+await open('#/'); await open('#/watch/maya-3d/trailer');
+await page.waitForFunction(() => document.querySelector('#player video'), { timeout: 5000 }).catch(() => {});
+await sleep(400);
+const qTrailer = JSON.parse(await qBtn());
+check(qTrailer.there && qTrailer.text === '480p' && qTrailer.on && qTrailer.clear, 'a trailer has the quality button too', JSON.stringify(qTrailer));
+await shot('33c-quality-trailer');
+await page.evaluate(() => { store.quality = 'auto'; save(); });
+await open('#/'); await open('#/watch/wes/1/1');
+await page.waitForFunction(() => document.querySelector('#player.playing'), { timeout: 5000 }).catch(() => {});
 
 const hasLock = !!(await page.$('#p-lock'));
 if (hasLock) { await page.tap('#p-lock'); await sleep(400); }

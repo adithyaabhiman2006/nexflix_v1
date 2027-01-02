@@ -1317,3 +1317,19 @@ body:has(#player) .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)
 .p-more .art { width: 100%; height: 100%; object-fit: cover; display: block; }
 .p-end p { margin-bottom: 14px; }
 @media (max-height: 520px) { .p-more a { width: 62px; } .p-block h2 { font-size: 22px; margin-bottom: 2px; } .p-end p { margin-bottom: 8px; } .p-more { margin-bottom: 10px; } }
+
+/* ---- 1.7.1: a heart for Like, and a quality button in the player ---- */
+.like-btn { width: 54px; padding: 0; justify-content: center; flex: none; }
+.like-btn .heart { width: 26px; height: 26px; transition: transform .18s; }
+.like-btn[aria-pressed="true"] { border-color: #E0525A; }
+.like-btn[aria-pressed="true"] .heart { fill: #E0525A; stroke: #E0525A; transform: scale(1.12); }
+@media (prefers-reduced-motion: reduce) { .like-btn .heart { transition: none; } }
+
+.p-qual { flex: none; min-width: 52px; max-width: 112px; height: 38px; padding: 0 12px; margin-left: auto; border: 1px solid rgba(255, 255, 255, .55); border-radius: 8px; background: rgba(0, 0, 0, .45); color: #fff; font: 700 13.5px var(--font); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-qual.on, .p-qual:hover { background: rgba(255, 255, 255, .2); }
+.demo-tag + .p-qual, .p-qual + #p-lock { margin-left: 0; }
+.p-panel-3.p-panel-q { display: block; top: 66px; bottom: auto; width: auto; max-width: min(420px, calc(100vw - 28px)); }
+@media (max-width: 760px) {
+  .p-title { flex: 1 1 calc(100% - 250px); }
+  .demo-tag + .p-qual { margin-left: auto; }
+}

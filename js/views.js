@@ -374,7 +374,7 @@ function viewTitle(id) {
   else if (!blocked && !expired) actions = `<a class="btn btn-primary btn-lg" href="${playHref(ti)}">${icon('play')}${esc(playText)}</a>
     ${hasTrailer ? `<a class="btn btn-quiet btn-lg" href="#/watch/${ti.id}/trailer">${esc(L('Trailer', 'ට්‍රේලරය'))}</a>` : ''}`;
   if (store.user) actions += `<button class="btn btn-ghost btn-lg" data-act="toggleList" data-id="${ti.id}" aria-pressed="${!!store.list[ti.id]}">${listBtnInner(!!store.list[ti.id])}</button>`;
-  if (store.user) actions += `<button class="btn btn-ghost btn-lg" data-act="toggleLike" data-id="${ti.id}" aria-pressed="${!!store.likes[ti.id]}">${likeBtnInner(!!store.likes[ti.id])}</button>`;
+  if (store.user) actions += likeBtn(ti.id, store.likes[ti.id]);
   /* The link leads to the website, which is not open to visitors yet, so the phone app leaves the button out. */
   if (!ON_DEVICE) actions += `<button class="btn btn-ghost btn-lg" data-act="shareTitle" data-id="${ti.id}">${icon('share')}${esc(L('Share link', 'සබැඳිය බෙදාගන්න'))}</button>`;
   const meta = [ti.year, ti.genres.map(genreName).join(', '), isSeries(ti) ? `${seasonText(ti)} · ${t('minutes', { n: ti.mins })} ${L('episodes', 'කථාංග')}` : t('minutes', { n: ti.mins })].filter(Boolean);
@@ -596,7 +596,7 @@ const helpItems = () => [
   [L('How do I skip ahead or back?', 'ඉදිරියට හෝ ආපසු යන්නේ කෙසේද?'),
     L('Double tap the right side of the picture to jump 10 seconds ahead. Double tap the left side to jump 10 seconds back.', 'තත්පර 10ක් ඉදිරියට යාමට පින්තූරයේ දකුණු පැත්ත දෙවරක් තට්ටු කරන්න. ආපසු යාමට වම් පැත්ත දෙවරක් තට්ටු කරන්න.')],
   [L('How do I change the subtitles, speed or quality?', 'උපසිරැසි, වේගය හෝ ගුණත්වය වෙනස් කරන්නේ කෙසේද?'),
-    L('While watching, tap the subtitles button at the bottom right. The same menu has the sleep timer. The lock at the top stops stray touches.', 'නරඹන අතරතුර, පහළ දකුණේ ඇති උපසිරැසි බොත්තම තට්ටු කරන්න. නින්දේ ටයිමරයද එම මෙනුවේම ඇත. ඉහළ ඇති අගුල අහම්බෙන් වන ස්පර්ශ නවත්වයි.')],
+    L('While watching, tap the subtitles button at the bottom right. The same menu has the sleep timer. The quality button is at the top, beside the lock. The lock stops stray touches.', 'නරඹන අතරතුර, පහළ දකුණේ ඇති උපසිරැසි බොත්තම තට්ටු කරන්න. නින්දේ ටයිමරයද එම මෙනුවේම ඇත. ගුණත්ව බොත්තම ඉහළ, අගුල අසල ඇත. අගුල අහම්බෙන් වන ස්පර්ශ නවත්වයි.')],
   [L('How do I change the language or the colours?', 'භාෂාව හෝ වර්ණ වෙනස් කරන්නේ කෙසේද?'),
     L('Open Account, then Settings.', '‘ගිණුම’ විවෘත කර, ‘සැකසුම්’ තෝරන්න.')],
   [L('I forgot my password.', 'මගේ මුරපදය අමතකයි.'),
