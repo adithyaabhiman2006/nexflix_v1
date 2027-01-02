@@ -210,6 +210,12 @@ await js(`document.querySelector('[data-act=toggleList]').scrollIntoView({ block
 await sleep(500);
 await finger('[data-act=toggleList]');
 check(await js(`!!store.list.wes && document.querySelector('[data-act=toggleList]').getAttribute('aria-pressed') === 'true'`), 'a tap on My List saves the film');
+// The Like button is a heart: empty, then filled after a tap.
+const heartFill = `getComputedStyle(document.querySelector('[data-act=toggleLike] svg.heart')).fill`;
+const emptyHeart = await js(heartFill);
+await finger('[data-act=toggleLike]');
+await sleep(400);
+check(emptyHeart === 'none' && await js(`!!store.likes.wes && document.querySelector('[data-act=toggleLike]').getAttribute('aria-pressed') === 'true'`) && await js(heartFill) !== 'none', 'a tap on the heart likes the film and fills the heart', `${emptyHeart} -> ${await js(heartFill)}`);
 shot('4d-my-list-button');
 
 console.log('Player');
@@ -226,6 +232,14 @@ moved = await until(`(() => { const v = document.querySelector('#player video');
 await js(`(() => { const s = document.querySelector('#p-scrub'); s.value = 800; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 moved = await until(`(() => { const v = document.querySelector('#player video'); return v.currentTime > 39.8 && !v.paused; })()`, 'dragging the bar moves the video') && moved;
 check(moved, 'skipping far ahead and back keeps playing');
+// The quality button, on a trailer: a tap lists the qualities, a second tap chooses one.
+await finger('#p-quality');
+const qList = await js(`document.querySelectorAll('#p-panel-slot .p-panel [data-q]').length`);
+await sleep(300); shot('5b-trailer-quality');
+await finger('#p-panel-slot [data-q="480"]');
+await sleep(400);
+check(qList === 5 && await js(`store.quality === '480' && document.querySelector('#p-quality').textContent.trim() === '480p' && !document.querySelector('#p-panel-slot .p-panel')`), 'the quality button on a trailer lists five choices and keeps the one tapped', `${qList} ${await js('store.quality')}`);
+check(await js(`(() => { const v = document.querySelector('#player video'); return !!v && !v.paused; })()`), 'and the trailer keeps playing');
 shot('5-trailer');
 await js(`document.querySelector('#p-full').click()`, true);
 await until(`innerWidth > innerHeight && !!document.fullscreenElement`, 'full screen turns the phone sideways');
@@ -238,6 +252,8 @@ check(await js(`!document.querySelector('#player')`), 'the Back button works as 
 // An episode has the most buttons (eight): each must be wide enough for a thumb, and Back closes a menu before the video.
 await js(`location.hash = '#/watch/wes/1/1'`);
 await until(`!!document.querySelector('#player.playing') && !!document.querySelector('#p-eps')`, 'episode player');
+const qTop = await js(`(() => { const b = document.querySelector('#p-quality'), l = document.querySelector('#p-lock'), t = document.querySelector('.p-title'); if (!b) return 'no button'; const r = b.getBoundingClientRect(), hit = o => { const q = o.getBoundingClientRect(); return !(r.right <= q.left || r.left >= q.right || r.bottom <= q.top || r.top >= q.bottom); }; return JSON.stringify({ text: b.textContent.trim(), on: r.left >= 0 && r.right <= innerWidth && r.width >= 44, clear: !hit(l) && !hit(t) }); })()`);
+check(/"text":"480p"/.test(qTop) && /"on":true/.test(qTop) && /"clear":true/.test(qTop), 'an episode shows the quality button too, clear of the title and the lock', qTop);
 const widths = await js(`JSON.stringify([...document.querySelectorAll('.p-ctrls .p-btn')].map(b => Math.round(b.getBoundingClientRect().width)))`);
 check(JSON.parse(widths).length === 8 && JSON.parse(widths).every(w => w >= 38), 'the eight player buttons are wide enough for a thumb', widths);
 await finger('#p-settings');
